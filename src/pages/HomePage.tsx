@@ -153,7 +153,7 @@ export function HomePage() {
 
 <Link
   to="/brands"
-  className="inline-flex items-center px-3 py-1 rounded-sm bg-white text-black text-[10px] sm:text-xs font-bold tracking-wide hover:bg-[#F3EFE9] transition-all cursor-pointer"
+  // className="inline-flex items-center px-3 py-1 rounded-sm bg-white text-black text-[10px] sm:text-xs font-bold tracking-wide hover:bg-[#F3EFE9] transition-all cursor-pointer"
 >
   30+ Pakistani Brands
 </Link>
