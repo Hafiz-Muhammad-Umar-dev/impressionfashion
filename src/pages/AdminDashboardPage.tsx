@@ -642,7 +642,7 @@ export function AdminDashboardPage() {
                   ...editingProduct,
                   brandName: chosenBrand?.name || editingProduct.brandName,
                 });
-                setProdFormOpen(false);
+                showToast(`Product "${editingProduct.title}" added/saved successfully!`, 'success');
               }}
               className="bg-white border border-[#B08D57] p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs"
             >
@@ -818,19 +818,44 @@ export function AdminDashboardPage() {
                   className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"
                 />
               </div>
-              <div>
-                <label className="block text-[#6B6258] mb-1">Primary Image URL</label>
-                <input
-                  type="text"
-                  value={editingProduct.images[0] || ''}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      images: [e.target.value, ...editingProduct.images.slice(1)].filter(Boolean),
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"
-                />
+              <div className="sm:col-span-2">
+                <label className="block text-[#6B6258] mb-1">Primary Image (URL or Upload File)</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={editingProduct.images[0] || ''}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        images: [e.target.value, ...editingProduct.images.slice(1)].filter(Boolean),
+                      })
+                    }
+                    placeholder="https://... or choose image file"
+                    className="flex-1 px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"
+                  />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        const reader = new FileReader();
+                        reader.onload = (upEvt) => {
+                          const res = upEvt.target?.result as string;
+                          if (res) {
+                            setEditingProduct({
+                              ...editingProduct,
+                              images: [res, ...editingProduct.images.slice(1)].filter(Boolean),
+                            });
+                            showToast('Image imported successfully', 'success');
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }
+                    }}
+                    className="block w-44 text-xs text-[#6B6258] file:mr-2 file:py-1.5 file:px-3 file:border file:border-[#E6DFD5] file:bg-white file:text-xs file:font-semibold file:text-[#1C1917] hover:file:bg-[#FAF8F5] cursor-pointer"
+                  />
+                </div>
               </div>
               <div className="flex items-center gap-4 pt-5">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -899,6 +924,34 @@ export function AdminDashboardPage() {
                     setEditingProduct({
                       ...editingProduct,
                       description: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[#6B6258] mb-1">Care Instructions</label>
+                <input
+                  type="text"
+                  value={editingProduct.careInstructions || ''}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      careInstructions: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"
+                />
+              </div>
+              <div>
+                <label className="block text-[#6B6258] mb-1">Collection Tags (comma separated)</label>
+                <input
+                  type="text"
+                  value={(editingProduct.collectionTags || []).join(', ')}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      collectionTags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean),
                     })
                   }
                   className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"

@@ -8,7 +8,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
-  getFirestore,
+  initializeFirestore,
   doc,
   getDocFromServer,
 } from 'firebase/firestore';
@@ -17,7 +17,18 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 
 const rawDbId = firebaseConfig.firestoreDatabaseId;
-export const db = rawDbId && rawDbId !== '(default)' ? getFirestore(app, rawDbId) : getFirestore(app);
+
+// Long polling force kiya hai: kai ISPs/VPN/extensions Firestore ki WebChannel
+// streaming block kar dete hain, jis se requests atak jati hain (timeout).
+const firestoreSettings = {
+  experimentalForceLongPolling: true,
+};
+
+export const db =
+  rawDbId && rawDbId !== '(default)'
+    ? initializeFirestore(app, firestoreSettings, rawDbId)
+    : initializeFirestore(app, firestoreSettings);
+
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -81,8 +92,9 @@ export async function testConnection(): Promise<boolean> {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
+    // "permission-denied" ka matlab hai server tak pahunch gaye (connection theek hai)
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.error('Firestore offline: Firebase config ya network check karo.');
     }
     return false;
   }

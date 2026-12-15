@@ -5,6 +5,30 @@ import { UAE_EMIRATES } from '../data/catalogData';
 import { useStore } from '../context/StoreContext';
 import { Order, UaeEmirate } from '../types';
 
+// Agar request atak jaye to button hamesha "Submitting..." par na reh jaye
+const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () =>
+        reject(
+          new Error(
+            'Order request timed out. Please check your internet connection and try again.'
+          )
+        ),
+      ms
+    );
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+
 export function CheckoutPage() {
   const {
     authReady,
@@ -41,28 +65,42 @@ export function CheckoutPage() {
   const [acceptedPolicies, setAcceptedPolicies] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
+  const prefilledRef = useRef(false);
+  const errorRef = useRef<HTMLParagraphElement | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [formError, setFormError] = useState('');
 
+  // Profile se sirf EK baar prefill karo (pehle "area" dependency ki wajah se baar baar overwrite hota tha)
   useEffect(() => {
     if (customerProfile) {
-      setCustomerName((prev) => prev || customerProfile.fullName || '');
+      setCustomerName((prev) => prev || customerProfile.fullName || user?.displayName || '');
       setEmail((prev) => prev || customerProfile.email || user?.email || '');
       setPhone((prev) => prev || customerProfile.phone || '');
-      const defAddr = customerProfile.savedAddresses?.[0];
-      if (defAddr && !area) {
-        setEmirate(defAddr.emirate);
-        setArea(defAddr.area);
-        setBuilding(defAddr.building);
-        setStreet(defAddr.street);
-        setApartment(defAddr.apartment || '');
-        setAddressNotes(defAddr.addressNotes || '');
+
+      if (!prefilledRef.current) {
+        const defAddr = customerProfile.savedAddresses?.[0];
+        if (defAddr) {
+          setEmirate(defAddr.emirate);
+          setArea(defAddr.area || '');
+          setBuilding(defAddr.building || '');
+          setStreet(defAddr.street || '');
+          setApartment(defAddr.apartment || '');
+          setAddressNotes(defAddr.addressNotes || '');
+        }
+        prefilledRef.current = true;
       }
     } else if (user) {
       setCustomerName((prev) => prev || user.displayName || '');
       setEmail((prev) => prev || user.email || '');
     }
-  }, [customerProfile, user, area]);
+  }, [customerProfile, user]);
+
+  // Error aane par us tak scroll karo taake user ko nazar aaye
+  useEffect(() => {
+    if (formError && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [formError]);
 
   if (confirmedOrder) {
     return (
@@ -187,6 +225,19 @@ export function CheckoutPage() {
   const activeFee = deliveryMethod === 'Express UAE Delivery' ? expressFee : standardFee;
   const finalTotal = discountedSubtotal + activeFee;
 
+  const handleSignIn = async () => {
+    setFormError('');
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      console.error('Google sign-in failed:', err);
+      const msg =
+        'Google sign-in failed or the popup was blocked. Please allow popups for this site and try again.';
+      setFormError(msg);
+      showToast(msg, 'error');
+    }
+  };
+
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitLockRef.current || submitting) return;
@@ -196,48 +247,72 @@ export function CheckoutPage() {
       setFormError('Please sign in with Google to place your order securely.');
       return;
     }
-    if (customerName.trim().length < 2) {
+
+    const cleanName = customerName.trim();
+    const cleanEmail = email.trim();
+    const cleanPhone = phone.trim();
+    const cleanArea = area.trim();
+    const cleanBuilding = building.trim();
+    const cleanStreet = street.trim();
+
+    if (cleanName.length < 2) {
       setFormError('Please enter your full name.');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setFormError('Please enter a valid email address.');
       return;
     }
-    if (!/^[0-9+\-\s()]{7,24}$/.test(phone.trim())) {
+    if (!/^[0-9+\-\s()]{7,24}$/.test(cleanPhone)) {
       setFormError('Please enter a valid UAE mobile number (e.g. 050 123 4567).');
       return;
     }
-    if (!area.trim() || !building.trim() || !street.trim()) {
+    if (!cleanArea || !cleanBuilding || !cleanStreet) {
       setFormError('Please complete your Emirate, area, building/villa, and street.');
       return;
     }
     if (!acceptedPolicies) {
-      setFormError('Please accept the Terms and Conditions and Privacy Policy.');
+      setFormError('Please accept the Terms and Conditions and Privacy Policy (checkbox above the button).');
       return;
     }
 
     submitLockRef.current = true;
     setSubmitting(true);
     try {
-      const created = await placeCodOrder({
-        customerName,
-        email,
-        phone,
-        emirate,
-        area,
-        building,
-        street,
-        apartment,
-        addressNotes,
-        deliveryInstructions,
-        deliveryMethod,
-        saveAddressToProfile: saveAddress,
-      });
+      const created = await withTimeout(
+        placeCodOrder({
+          customerName: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone,
+          emirate,
+          area: cleanArea,
+          building: cleanBuilding,
+          street: cleanStreet,
+          apartment: apartment.trim(),
+          addressNotes: addressNotes.trim(),
+          deliveryInstructions: deliveryInstructions.trim(),
+          deliveryMethod,
+          saveAddressToProfile: saveAddress,
+        }),
+        30000
+      );
       setConfirmedOrder(created);
       showToast(`Order ${created.orderNumber} placed successfully`, 'success');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to submit order.';
+      console.error('placeCodOrder failed:', err);
+      let msg = err instanceof Error ? err.message : 'Unable to submit order.';
+      try {
+        const parsed = JSON.parse(msg);
+        if (parsed.error) {
+          msg = `Order submission error: ${parsed.error}`;
+        }
+      } catch {
+        // not json
+      }
+      if (/permission|insufficient/i.test(msg)) {
+        msg = `${msg} (Firestore rules is order ko allow nahi kar rahe — rules check karo.)`;
+      }
       setFormError(msg);
       showToast(msg, 'error');
     } finally {
@@ -273,7 +348,7 @@ export function CheckoutPage() {
           </div>
           <button
             type="button"
-            onClick={signInWithGoogle}
+            onClick={handleSignIn}
             className="px-6 py-3 bg-[#1C1917] text-white text-xs font-semibold uppercase tracking-widest whitespace-nowrap cursor-pointer"
           >
             Sign In with Google
@@ -281,7 +356,12 @@ export function CheckoutPage() {
         </div>
       )}
 
-      <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      {/* noValidate: browser ka silent tooltip validation band, hamare visible errors use honge */}
+      <form
+        onSubmit={handlePlaceOrder}
+        noValidate
+        className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+      >
         <div className="lg:col-span-7 space-y-8">
           {/* Saved Addresses Quick Selector */}
           {customerProfile?.savedAddresses && customerProfile.savedAddresses.length > 0 && (
@@ -325,7 +405,6 @@ export function CheckoutPage() {
                 </label>
                 <input
                   type="text"
-                  required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] border border-[#E6DFD5]"
@@ -337,7 +416,6 @@ export function CheckoutPage() {
                 </label>
                 <input
                   type="email"
-                  required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] border border-[#E6DFD5]"
@@ -349,7 +427,6 @@ export function CheckoutPage() {
                 </label>
                 <input
                   type="tel"
-                  required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="050 123 4567"
@@ -387,7 +464,6 @@ export function CheckoutPage() {
                 </label>
                 <input
                   type="text"
-                  required
                   value={area}
                   onChange={(e) => setArea(e.target.value)}
                   placeholder="e.g. Jumeirah, Al Khalidiya, Al Majaz"
@@ -400,7 +476,6 @@ export function CheckoutPage() {
                 </label>
                 <input
                   type="text"
-                  required
                   value={building}
                   onChange={(e) => setBuilding(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] border border-[#E6DFD5]"
@@ -412,7 +487,6 @@ export function CheckoutPage() {
                 </label>
                 <input
                   type="text"
-                  required
                   value={street}
                   onChange={(e) => setStreet(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] border border-[#E6DFD5]"
@@ -637,18 +711,27 @@ export function CheckoutPage() {
           </label>
 
           {formError && (
-            <p className="text-xs text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] p-3">
+            <p
+              ref={errorRef}
+              role="alert"
+              className="text-xs text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] p-3"
+            >
               {formError}
             </p>
           )}
 
           <button
-            type="submit"
-            disabled={submitting || !user}
+            type={user ? 'submit' : 'button'}
+            onClick={user ? undefined : handleSignIn}
+            disabled={submitting}
             className="w-full py-4 bg-[#1C1917] text-white text-xs font-semibold tracking-widest uppercase hover:bg-[#332E2A] disabled:opacity-40 transition-boutique cursor-pointer flex items-center justify-center gap-2"
           >
             <Lock className="w-3.5 h-3.5" />
-            {submitting ? 'Submitting Order...' : `Place Order · AED ${finalTotal.toLocaleString()}`}
+            {submitting
+              ? 'Submitting Order...'
+              : user
+              ? `Place Order · AED ${finalTotal.toLocaleString()}`
+              : 'Sign In with Google to Place Order'}
           </button>
 
           <p className="text-[11px] text-[#6B6258] flex items-center justify-center gap-1.5">
