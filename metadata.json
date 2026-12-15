@@ -1,0 +1,6 @@
+{
+  "name": "IMPRESSION — Pakistani Women's Fashion UAE",
+  "description": "Curated multi-brand Pakistani women's fashion boutique serving customers across the United Arab Emirates in AED.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
