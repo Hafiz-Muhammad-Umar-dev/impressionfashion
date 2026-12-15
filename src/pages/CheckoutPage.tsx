@@ -31,10 +31,8 @@ const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
 
 export function CheckoutPage() {
   const {
-    authReady,
-    user,
+    user, // optional: guest checkout mein null ho sakta hai
     customerProfile,
-    signInWithGoogle,
     cart,
     cartSubtotal,
     appliedCoupon,
@@ -70,7 +68,7 @@ export function CheckoutPage() {
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [formError, setFormError] = useState('');
 
-  // Profile se sirf EK baar prefill karo (pehle "area" dependency ki wajah se baar baar overwrite hota tha)
+  // Agar user logged in hai (profile maujood) to sirf EK baar prefill karo
   useEffect(() => {
     if (customerProfile) {
       setCustomerName((prev) => prev || customerProfile.fullName || user?.displayName || '');
@@ -225,28 +223,10 @@ export function CheckoutPage() {
   const activeFee = deliveryMethod === 'Express UAE Delivery' ? expressFee : standardFee;
   const finalTotal = discountedSubtotal + activeFee;
 
-  const handleSignIn = async () => {
-    setFormError('');
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      console.error('Google sign-in failed:', err);
-      const msg =
-        'Google sign-in failed or the popup was blocked. Please allow popups for this site and try again.';
-      setFormError(msg);
-      showToast(msg, 'error');
-    }
-  };
-
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitLockRef.current || submitting) return;
     setFormError('');
-
-    if (!user) {
-      setFormError('Please sign in with Google to place your order securely.');
-      return;
-    }
 
     const cleanName = customerName.trim();
     const cleanEmail = email.trim();
@@ -292,7 +272,8 @@ export function CheckoutPage() {
           addressNotes: addressNotes.trim(),
           deliveryInstructions: deliveryInstructions.trim(),
           deliveryMethod,
-          saveAddressToProfile: saveAddress,
+          // Guest ke liye profile hi nahi hota, isliye sirf logged-in user ke liye save karo
+          saveAddressToProfile: !!user && saveAddress,
         }),
         30000
       );
@@ -335,27 +316,6 @@ export function CheckoutPage() {
         </Link>
       </div>
 
-      {/* Sign In Gate */}
-      {authReady && !user && (
-        <div className="bg-white border border-[#B08D57] p-6 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-2xl text-[#1C1917]">
-              Sign In to Complete Your Order
-            </h2>
-            <p className="text-sm text-[#6B6258] mt-1">
-              Verify your account with Google Sign-In so your order receipt, tracking updates, and UAE addresses stay protected. Your bag is preserved.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleSignIn}
-            className="px-6 py-3 bg-[#1C1917] text-white text-xs font-semibold uppercase tracking-widest whitespace-nowrap cursor-pointer"
-          >
-            Sign In with Google
-          </button>
-        </div>
-      )}
-
       {/* noValidate: browser ka silent tooltip validation band, hamare visible errors use honge */}
       <form
         onSubmit={handlePlaceOrder}
@@ -363,7 +323,7 @@ export function CheckoutPage() {
         className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
       >
         <div className="lg:col-span-7 space-y-8">
-          {/* Saved Addresses Quick Selector */}
+          {/* Saved Addresses Quick Selector (sirf logged-in users ke liye) */}
           {customerProfile?.savedAddresses && customerProfile.savedAddresses.length > 0 && (
             <div className="bg-white border border-[#E6DFD5] p-6">
               <p className="text-xs uppercase tracking-widest text-[#6B6258] mb-3">
@@ -528,6 +488,7 @@ export function CheckoutPage() {
               </div>
             </div>
 
+            {/* Sirf logged-in user ko "save address" option dikhao */}
             {user && (
               <label className="flex items-center gap-2 text-xs text-[#6B6258] pt-2 cursor-pointer">
                 <input
@@ -721,22 +682,17 @@ export function CheckoutPage() {
           )}
 
           <button
-            type={user ? 'submit' : 'button'}
-            onClick={user ? undefined : handleSignIn}
+            type="submit"
             disabled={submitting}
             className="w-full py-4 bg-[#1C1917] text-white text-xs font-semibold tracking-widest uppercase hover:bg-[#332E2A] disabled:opacity-40 transition-boutique cursor-pointer flex items-center justify-center gap-2"
           >
             <Lock className="w-3.5 h-3.5" />
-            {submitting
-              ? 'Submitting Order...'
-              : user
-              ? `Place Order · AED ${finalTotal.toLocaleString()}`
-              : 'Sign In with Google to Place Order'}
+            {submitting ? 'Submitting Order...' : `Place Order · AED ${finalTotal.toLocaleString()}`}
           </button>
 
           <p className="text-[11px] text-[#6B6258] flex items-center justify-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-[#B08D57]" />
-            Verified Firestore order storage &amp; live inventory protection
+            Secure Cash on Delivery order &amp; live inventory protection
           </p>
         </aside>
       </form>

@@ -6,6 +6,7 @@ import {
   signInWithRedirect,
   getRedirectResult,
   signOut,
+  signInAnonymously,
 } from 'firebase/auth';
 import {
   initializeFirestore,
@@ -114,6 +115,10 @@ export async function checkRedirectResult() {
 
 export async function signOutUser() {
   return signOut(auth);
+}
+
+export async function signInAnonymouslyUser() {
+  return signInAnonymously(auth);
 }
 
 export async function computeTrackingHash(orderNumber: string, email: string): Promise<string> {

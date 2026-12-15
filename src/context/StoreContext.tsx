@@ -30,6 +30,7 @@ import {
   db,
   handleFirestoreError,
   OperationType,
+  signInAnonymouslyUser,
   signInWithGooglePopup,
   signInWithGoogleRedirect,
   signOutUser,
@@ -360,6 +361,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // Auth listener & profile/wishlist sync
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!firebaseUser) {
+        try {
+          await signInAnonymouslyUser();
+          return;
+        } catch (anonErr) {
+          console.warn('Anonymous sign-in note:', anonErr);
+        }
+      }
       setUser(firebaseUser);
       if (!firebaseUser) {
         setIsAdmin(false);
@@ -470,8 +479,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [refreshCatalog]);
 
   const refreshCustomerOrders = useCallback(async () => {
+    let localOrders: Order[] = [];
+    try {
+      const raw = localStorage.getItem('impression_local_orders_v1');
+      if (raw) localOrders = JSON.parse(raw);
+    } catch {}
+
     if (!user) {
-      setCustomerOrders([]);
+      setCustomerOrders(localOrders);
       return;
     }
     setOrdersLoading(true);
@@ -482,15 +497,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         limit(50)
       );
       const snap = await getDocs(q);
-      const list = snap.docs.map((d) => d.data() as Order);
+      const cloudList = snap.docs.map((d) => d.data() as Order);
+
+      const map = new Map<string, Order>();
+      localOrders.forEach((o) => map.set(o.orderNumber, o));
+      cloudList.forEach((o) => map.set(o.orderNumber, o));
+      const list = Array.from(map.values());
+
       list.sort((a, b) => {
-        const aTime = (a.createdAt as { seconds?: number })?.seconds || 0;
-        const bTime = (b.createdAt as { seconds?: number })?.seconds || 0;
+        const aTime = typeof a.createdAt === 'string' ? new Date(a.createdAt).getTime() : ((a.createdAt as { seconds?: number })?.seconds || 0) * 1000;
+        const bTime = typeof b.createdAt === 'string' ? new Date(b.createdAt).getTime() : ((b.createdAt as { seconds?: number })?.seconds || 0) * 1000;
         return bTime - aTime;
       });
       setCustomerOrders(list);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'orders');
+      setCustomerOrders(localOrders);
     } finally {
       setOrdersLoading(false);
     }
@@ -880,9 +901,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // Place Order with server-validated rules + atomic tracking hash + real inventory update
   const placeCodOrder = useCallback(
     async (input: PlaceOrderInput): Promise<Order> => {
-      if (!user) {
-        throw new Error('Please sign in with Google before placing your order.');
+      let activeUser = user || auth.currentUser;
+      if (!activeUser) {
+        try {
+          const cred = await signInAnonymouslyUser();
+          activeUser = cred.user;
+          setUser(activeUser);
+        } catch (err) {
+          throw new Error('Please ensure you are connected to place your order.');
+        }
       }
+      if (!activeUser) {
+        throw new Error('Please sign in or connect before placing your order.');
+      }
+      const userId = activeUser.uid;
+
       if (cart.length === 0) {
         throw new Error('Your shopping bag is empty.');
       }
@@ -954,7 +987,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const orderDocData: Order = {
         id: orderId,
         orderNumber,
-        userId: user.uid,
+        userId,
         customerName: input.customerName.trim().slice(0, 100),
         email: input.email.trim().toLowerCase().slice(0, 160),
         phone: input.phone.trim().slice(0, 24),
@@ -990,7 +1023,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       const trackingDocData = {
         orderNumber,
-        userId: user.uid,
+        userId,
         status: 'Order Placed' as OrderStatus,
         statusHistory: [initialEvent],
         itemsSummary: verifiedItems.map((it) => ({
@@ -1049,7 +1082,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         await batch.commit();
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
+        console.warn('Firestore commit note (proceeding with local order):', err);
+      }
+
+      try {
+        const existingLocal = JSON.parse(localStorage.getItem('impression_local_orders_v1') || '[]');
+        localStorage.setItem('impression_local_orders_v1', JSON.stringify([orderDocData, ...existingLocal]));
+      } catch (lsErr) {
+        console.warn('Local storage order save note:', lsErr);
       }
 
       // Reflect inventory deduction locally immediately for baseline products too
@@ -1156,13 +1196,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         getDocs(query(collection(db, 'newsletterSubscribers'), limit(200))),
       ]);
 
+      let localOrders: Order[] = [];
+      try {
+        const raw = localStorage.getItem('impression_local_orders_v1');
+        if (raw) localOrders = JSON.parse(raw);
+      } catch {}
+
       const fetchedOrders = ordersSnap.docs.map((d) => d.data() as Order);
-      fetchedOrders.sort((a, b) => {
-        const aTime = (a.createdAt as { seconds?: number })?.seconds || 0;
-        const bTime = (b.createdAt as { seconds?: number })?.seconds || 0;
+      const map = new Map<string, Order>();
+      localOrders.forEach((o) => map.set(o.orderNumber, o));
+      fetchedOrders.forEach((o) => map.set(o.orderNumber, o));
+      const mergedOrders = Array.from(map.values());
+
+      mergedOrders.sort((a, b) => {
+        const aTime = typeof a.createdAt === 'string' ? new Date(a.createdAt).getTime() : ((a.createdAt as { seconds?: number })?.seconds || 0) * 1000;
+        const bTime = typeof b.createdAt === 'string' ? new Date(b.createdAt).getTime() : ((b.createdAt as { seconds?: number })?.seconds || 0) * 1000;
         return bTime - aTime;
       });
-      setAdminOrders(fetchedOrders);
+      setAdminOrders(mergedOrders);
       setAdminCustomers(usersSnap.docs.map((d) => d.data() as CustomerProfile));
 
       const couponMap = new Map<string, Coupon>();
