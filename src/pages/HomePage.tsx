@@ -144,10 +144,19 @@ export function HomePage() {
             </div>
             <div className="mt-6 pt-4 border-t border-white/10 flex flex-wrap items-center gap-x-4 sm:gap-x-5 gap-y-1.5 text-[11px] sm:text-xs text-[#C9C0B5]">
               {/* <span>30+ Pakistani Houses</span> */}
-              <span aria-hidden="true" className="text-[#B08D57]">·</span>
+              {/* <span aria-hidden="true" className="text-[#B08D57]">·</span> */}
               {/* <span>Priced in AED</span> */}
-              <span aria-hidden="true" className="text-[#B08D57]">·</span>
-              <span>UAE Cash on Delivery</span>
+              {/* <span aria-hidden="true" className="text-[#B08D57]">·</span> */}
+             <span>UAE Cash on Delivery</span>
+
+<span className="hidden sm:inline">·</span>
+
+<Link
+  to="/brands"
+  className="inline-flex items-center px-3 py-1 rounded-sm bg-white text-black text-[10px] sm:text-xs font-bold tracking-wide hover:bg-[#F3EFE9] transition-all cursor-pointer"
+>
+  30+ Pakistani Brands
+</Link>
             </div>
           </div>
 

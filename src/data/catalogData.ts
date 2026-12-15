@@ -195,7 +195,7 @@ export const RELAXED_PRET_SIZE_ROWS: SizeGuideRow[] = STANDARD_SIZE_ROWS.map((ro
 export const DEFAULT_SITE_CONTENT: SiteContentConfig = {
   id: 'main',
   announcements: [
-    'Cash on Delivery across all 7 Emirates · Complimentary Dubai & Sharjah delivery over AED 25',
+    'COD Available Across UAE · Complimentary Dubai & Sharjah delivery over AED 25',
     'New Festive & Luxury Pret arrivals from 30+ Pakistani fashion houses',
     'WhatsApp Styling & Order Support: 0562861355',
   ],

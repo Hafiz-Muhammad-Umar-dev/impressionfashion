@@ -130,27 +130,27 @@ export function Navbar() {
       )}
 
       {/* Main Header Row */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-[1440px] mx-auto px-2 sm:px-6 lg:px-10 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-4">
         {/* Left: Mobile Drawer Button + Brand Wordmark */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-3 min-w-0">
           <button
             type="button"
             aria-label="Open navigation menu"
             onClick={() => setMobileMenuOpen(true)}
-            className="lg:hidden p-2 -ml-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique cursor-pointer"
+            className="lg:hidden p-1.5 sm:p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique cursor-pointer shrink-0"
           >
             <Menu className="w-5 h-5" />
           </button>
           <Link
             to="/"
-            className="flex items-center gap-2.5 group shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2.5 group min-w-0"
           >
             <img
               src={logoImg}
               alt="IMPRESSION Logo"
-              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-full border border-[#B08D57]/40 shadow-xs"
+              className="w-6 h-6 sm:w-10 sm:h-10 object-contain rounded-full border border-[#B08D57]/40 shadow-xs shrink-0"
             />
-            <span className="font-display text-2xl sm:text-[28px] font-semibold tracking-[0.22em] text-[#1C1917] whitespace-nowrap group-hover:text-[#B08D57] transition-boutique">
+            <span className="font-display text-[13px] min-[380px]:text-[15px] sm:text-[28px] font-semibold tracking-[0.1em] min-[380px]:tracking-[0.14em] sm:tracking-[0.22em] text-[#1C1917] whitespace-nowrap truncate group-hover:text-[#B08D57] transition-boutique">
               IMPRESSION
             </span>
           </Link>
@@ -306,15 +306,14 @@ export function Navbar() {
         </nav>
 
         {/* Right: Search Toggle + Account + Wishlist + Bag */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-0 sm:gap-2 shrink-0">
           <button
             type="button"
             aria-label="Search store"
             onClick={() => setSearchOpen((prev) => !prev)}
-            className="p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique cursor-pointer flex items-center gap-1.5"
+            className="p-1.5 sm:p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique cursor-pointer flex items-center gap-1"
           >
-            <Search className="w-5 h-5" />
-            <span className="hidden xl:inline text-xs tracking-wider uppercase">Search</span>
+            <Search className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
           </button>
 
           {isAdmin && (
@@ -322,28 +321,28 @@ export function Navbar() {
               to="/admin"
               aria-label="Admin Dashboard"
               title="Admin Dashboard"
-              className="p-2 text-[#B08D57] hover:text-[#1C1917] transition-boutique"
+              className="p-1.5 sm:p-2 text-[#B08D57] hover:text-[#1C1917] transition-boutique"
             >
-              <ShieldCheck className="w-5 h-5" />
+              <ShieldCheck className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
             </Link>
           )}
 
           <Link
             to="/account"
             aria-label={user ? 'My Account' : 'Sign In'}
-            className="p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique relative"
+            className="p-1.5 sm:p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique relative"
           >
-            <UserIcon className="w-5 h-5" />
+            <UserIcon className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
           </Link>
 
           <Link
             to="/wishlist"
             aria-label="Wishlist"
-            className="p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique relative"
+            className="p-1.5 sm:p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique relative"
           >
-            <Heart className="w-5 h-5" />
+            <Heart className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
             {wishlistIds.length > 0 && (
-              <span className="absolute top-1 right-0.5 min-w-[16px] h-4 px-1 bg-[#1C1917] text-white text-[10px] font-medium tabular-nums flex items-center justify-center rounded-full">
+              <span className="absolute top-0.5 right-0 min-w-[14px] h-3.5 px-0.5 bg-[#1C1917] text-white text-[9px] font-medium tabular-nums flex items-center justify-center rounded-full">
                 {wishlistIds.length}
               </span>
             )}
@@ -353,11 +352,11 @@ export function Navbar() {
             type="button"
             aria-label="Open shopping bag"
             onClick={() => setMiniCartOpen(true)}
-            className="p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique relative cursor-pointer"
+            className="p-1.5 sm:p-2 text-[#1C1917] hover:text-[#B08D57] transition-boutique relative cursor-pointer"
           >
-            <ShoppingBag className="w-5 h-5" />
+            <ShoppingBag className="w-[17px] h-[17px] sm:w-5 sm:h-5" />
             {cartCount > 0 && (
-              <span className="absolute top-1 right-0.5 min-w-[16px] h-4 px-1 bg-[#B08D57] text-white text-[10px] font-medium tabular-nums flex items-center justify-center rounded-full">
+              <span className="absolute top-0.5 right-0 min-w-[14px] h-3.5 px-0.5 bg-[#B08D57] text-white text-[9px] font-medium tabular-nums flex items-center justify-center rounded-full">
                 {cartCount}
               </span>
             )}
