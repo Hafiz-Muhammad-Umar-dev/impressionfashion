@@ -95,10 +95,10 @@ export function Footer() {
             to="/"
             className="font-display text-2xl font-semibold tracking-[0.22em] text-white"
           >
-            IMPRESSION
+            IMPRESSION <br />Fashion | UAE
           </Link>
           <p className="text-sm text-[#C9C0B5] leading-relaxed mt-4">
-            A curated multi-brand boutique bringing authentic Pakistani women&apos;s fashion from 30+ celebrated houses to customers across the United Arab Emirates.
+            Discover the latest styles from your favourite brands. Explore beautiful collections, enjoy easy shopping and get your orders delivered across the UAE with Cash on Delivery available.
           </p>
           <div className="mt-5 flex items-center gap-5 text-xs uppercase tracking-wider">
             <a

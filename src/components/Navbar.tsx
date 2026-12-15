@@ -11,7 +11,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { ALL_CATEGORIES, ALL_COLLECTIONS } from '../data/catalogData';
+import { ALL_CATEGORIES, ALL_COLLECTIONS, ALL_SEASONS } from '../data/catalogData';
 import { useStore } from '../context/StoreContext';
 import logoImg from '../assets/images/logo.png';
 
@@ -36,7 +36,7 @@ export function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [mobileExpanded, setMobileExpanded] = useState<'women' | 'collections' | null>('women');
+  const [mobileExpanded, setMobileExpanded] = useState<'women' | 'collections' | 'seasons' | null>('women');
   const [activeDropdown, setActiveDropdown] = useState<'women' | 'collections' | 'brands' | null>(null);
 
   useEffect(() => {
@@ -612,13 +612,38 @@ export function Navbar() {
                   )}
                 </div>
 
-                <Link
-                  to="/collection/sale"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="py-3.5 font-medium text-[#7F1D1D]"
-                >
-                  SALE
-                </Link>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMobileExpanded((prev) =>
+                        prev === 'seasons' ? null : 'seasons'
+                      )
+                    }
+                    className="w-full py-3.5 font-medium flex items-center justify-between text-left text-[#B08D57]"
+                  >
+                    <span>SEASONS</span>
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform ${
+                        mobileExpanded === 'seasons' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {mobileExpanded === 'seasons' && (
+                    <div className="pb-3 pl-3 flex flex-col gap-2 text-xs text-[#6B6258]">
+                      {ALL_SEASONS.map((season) => (
+                        <Link
+                          key={season}
+                          to={`/season/${encodeURIComponent(season.toLowerCase().replace(/\s+/g, '-'))}`}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className="py-1 hover:text-[#1C1917]"
+                        >
+                          {season}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <Link
                   to="/track-order"
                   onClick={() => setMobileMenuOpen(false)}
