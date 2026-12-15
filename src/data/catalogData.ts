@@ -195,13 +195,13 @@ export const RELAXED_PRET_SIZE_ROWS: SizeGuideRow[] = STANDARD_SIZE_ROWS.map((ro
 export const DEFAULT_SITE_CONTENT: SiteContentConfig = {
   id: 'main',
   announcements: [
-    'Cash on Delivery across all 7 Emirates · Complimentary Dubai & Sharjah delivery over AED 450',
+    'Cash on Delivery across all 7 Emirates · Complimentary Dubai & Sharjah delivery over AED 25',
     'New Festive & Luxury Pret arrivals from 30+ Pakistani fashion houses',
     'WhatsApp Styling & Order Support: 0562861355',
   ],
-  heroHeadline: 'Pakistani Couture, Curated for the Emirates',
+  heroHeadline: 'Fashion from Your Favourite Brands',
   heroSubheadline:
-    'Discover authentic Ready to Wear, Unstitched Lawn, Luxury Pret, and Bridal Formals from thirty celebrated Pakistani houses, delivered directly to your door across the UAE.',
+    'Discover the latest fashion from your favourite brands. Explore a beautiful range of branded outfits, Ready to Wear, Unstitched, Luxury Pret and Formal Wear. Shop your favourite styles, all in one place, with delivery across the UAE.',
   heroCtaText: 'Shop Collection',
   aboutText:
     'IMPRESSION brings together thirty of Pakistan’s most respected women’s fashion houses in a single UAE boutique destination. Every piece is sourced from authorized collections, inspected for fabric authenticity and finishing, and delivered across Abu Dhabi, Dubai, Sharjah, Ajman, Umm Al Quwain, Ras Al Khaimah, and Fujairah with transparent AED pricing and Cash on Delivery.',
@@ -1609,3 +1609,13 @@ export const ALL_COLORS = [
 ];
 
 export const ALL_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+
+export const ALL_SEASONS = [
+  'Summer',
+  'Winter',
+  'Spring',
+  'Autumn',
+  'All Season',
+  'Festive Collection',
+  'Eid Collection',
+];

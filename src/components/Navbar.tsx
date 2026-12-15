@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ALL_CATEGORIES, ALL_COLLECTIONS } from '../data/catalogData';
 import { useStore } from '../context/StoreContext';
+import logoImg from '../assets/images/logo.png';
 
 const POPULAR_SEARCHES = ['Sapphire', 'Unstitched Lawn', 'Luxury Pret', 'Maria B', 'Velvet', 'Co-Ord Sets'];
 
@@ -142,9 +143,16 @@ export function Navbar() {
           </button>
           <Link
             to="/"
-            className="font-display text-2xl sm:text-[28px] font-semibold tracking-[0.22em] text-[#1C1917] whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 group shrink-0"
           >
-            IMPRESSION
+            <img
+              src={logoImg}
+              alt="IMPRESSION Logo"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-full border border-[#B08D57]/40 shadow-xs"
+            />
+            <span className="font-display text-2xl sm:text-[28px] font-semibold tracking-[0.22em] text-[#1C1917] whitespace-nowrap group-hover:text-[#B08D57] transition-boutique">
+              IMPRESSION
+            </span>
           </Link>
         </div>
 

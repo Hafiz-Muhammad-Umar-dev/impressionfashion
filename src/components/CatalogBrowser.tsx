@@ -4,6 +4,7 @@ import {
   ALL_CATEGORIES,
   ALL_COLORS,
   ALL_FABRICS,
+  ALL_SEASONS,
   ALL_SIZES,
 } from '../data/catalogData';
 import { Brand, Product } from '../types';
@@ -22,6 +23,7 @@ interface CatalogBrowserProps {
   brands: Brand[];
   hideBrandFilter?: boolean;
   initialCategory?: string;
+  initialSeason?: string;
   initialSearch?: string;
   emptyMessage?: string;
 }
@@ -31,12 +33,16 @@ export function CatalogBrowser({
   brands,
   hideBrandFilter = false,
   initialCategory = '',
+  initialSeason = '',
   initialSearch = '',
   emptyMessage = 'No ensembles matched your selected filters.',
 }: CatalogBrowserProps) {
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     initialCategory ? [initialCategory] : []
+  );
+  const [selectedSeasons, setSelectedSeasons] = useState<string[]>(
+    initialSeason ? [initialSeason] : []
   );
   const [selectedFabrics, setSelectedFabrics] = useState<string[]>([]);
   const [selectedColors, setSelectedColors] = useState<string[]>([]);
@@ -62,6 +68,7 @@ export function CatalogBrowser({
   const clearAllFilters = () => {
     setSelectedBrands([]);
     setSelectedCategories([]);
+    setSelectedSeasons([]);
     setSelectedFabrics([]);
     setSelectedColors([]);
     setSelectedSizes([]);
@@ -97,6 +104,13 @@ export function CatalogBrowser({
             p.collectionTags.some((t) => t.toLowerCase() === cat.toLowerCase())
         );
         if (!catMatch) return false;
+      }
+
+      if (selectedSeasons.length > 0) {
+        const seasonMatch = selectedSeasons.some((s) =>
+          p.collectionTags.some((t) => t.toLowerCase().includes(s.toLowerCase()))
+        );
+        if (!seasonMatch) return false;
       }
 
       if (
@@ -312,6 +326,26 @@ export function CatalogBrowser({
                 className="accent-[#1C1917]"
               />
               <span>{cat}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Season */}
+      <div>
+        <p className="text-xs uppercase tracking-wider text-[#6B6258] mb-2">
+          Season / Collection
+        </p>
+        <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1 text-xs">
+          {ALL_SEASONS.map((season) => (
+            <label key={season} className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={selectedSeasons.includes(season)}
+                onChange={() => toggleItem(season, setSelectedSeasons)}
+                className="accent-[#1C1917]"
+              />
+              <span>{season}</span>
             </label>
           ))}
         </div>

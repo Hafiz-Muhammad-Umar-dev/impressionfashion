@@ -50,6 +50,45 @@ const CATEGORY_CARDS = [
   },
 ];
 
+const SEASON_CARDS = [
+  {
+    name: 'Summer Collection',
+    subtitle: 'Breathable lawn & Swiss massuri',
+    image: STORE_IMAGES.unstitchedLawn,
+    slug: 'summer',
+  },
+  {
+    name: 'Winter Collection',
+    subtitle: 'Khaddar, karandi & velvet wraps',
+    image: STORE_IMAGES.casualCoord,
+    slug: 'winter',
+  },
+  {
+    name: 'Spring Collection',
+    subtitle: 'Floral prints & pastel cambric',
+    image: STORE_IMAGES.luxuryPret,
+    slug: 'spring',
+  },
+  {
+    name: 'Autumn Collection',
+    subtitle: 'Rich earthy tones & jacquard',
+    image: STORE_IMAGES.atelierBanner,
+    slug: 'autumn',
+  },
+  {
+    name: 'Festive Collection',
+    subtitle: 'Handcrafted luxury formals',
+    image: STORE_IMAGES.bridalFormal,
+    slug: 'festive-collection',
+  },
+  {
+    name: 'Eid Collection',
+    subtitle: 'Exquisite celebratory couture',
+    image: STORE_IMAGES.hero,
+    slug: 'eid-collection',
+  },
+];
+
 export function HomePage() {
   const { products, brands, siteContent } = useStore();
 
@@ -104,9 +143,9 @@ export function HomePage() {
               </Link>
             </div>
             <div className="mt-6 pt-4 border-t border-white/10 flex flex-wrap items-center gap-x-4 sm:gap-x-5 gap-y-1.5 text-[11px] sm:text-xs text-[#C9C0B5]">
-              <span>30+ Pakistani Houses</span>
+              {/* <span>30+ Pakistani Houses</span> */}
               <span aria-hidden="true" className="text-[#B08D57]">·</span>
-              <span>Priced in AED</span>
+              {/* <span>Priced in AED</span> */}
               <span aria-hidden="true" className="text-[#B08D57]">·</span>
               <span>UAE Cash on Delivery</span>
             </div>
@@ -125,7 +164,51 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* SECTION 2: Shop by Category */}
+      {/* SECTION 2.5: Shop by Season */}
+      <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-10 sm:pt-14 lg:pt-16">
+        <div className="flex items-end justify-between gap-4 mb-5 sm:mb-7">
+          <div>
+            <p className="text-[11px] sm:text-xs uppercase tracking-[0.22em] text-[#B08D57] mb-1">
+              Climatic & Celebratory Edits
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl text-[#1C1917]">
+              SHOP BY SEASON
+            </h2>
+          </div>
+          <Link
+            to="/shop"
+            className="text-xs font-medium uppercase tracking-widest text-[#1C1917] hover:text-[#B08D57] flex items-center gap-1.5 whitespace-nowrap"
+          >
+            View All Seasons <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+          {SEASON_CARDS.map((season) => (
+            <Link
+              key={season.slug}
+              to={`/season/${season.slug}`}
+              className="group bg-white border border-[#E6DFD5] overflow-hidden flex flex-col transition-boutique hover:-translate-y-0.5 hover:shadow-md"
+            >
+              <div className="aspect-[4/5] bg-[#F3EFE9] overflow-hidden">
+                <img
+                  src={season.image}
+                  alt={season.name}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+                />
+              </div>
+              <div className="p-3">
+                <p className="text-xs sm:text-sm font-medium text-[#1C1917] group-hover:text-[#B08D57] truncate">
+                  {season.name}
+                </p>
+                <p className="text-[11px] text-[#6B6258] truncate mt-0.5">{season.subtitle}</p>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
       <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-10 sm:pt-14 lg:pt-16">
         <div className="flex items-end justify-between gap-4 mb-5 sm:mb-7">
           <div>

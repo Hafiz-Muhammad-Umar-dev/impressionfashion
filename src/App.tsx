@@ -79,6 +79,7 @@ function StoreShell() {
           <Route path="/brands/:slug" element={<BrandDetailPage />} />
           <Route path="/category/:slug" element={<ListingPage mode="category" />} />
           <Route path="/collection/:slug" element={<ListingPage mode="collection" />} />
+          <Route path="/season/:slug" element={<ListingPage mode="collection" />} />
           <Route path="/search" element={<ListingPage mode="search" />} />
           <Route path="/product/:id" element={<ProductDetailPage />} />
           <Route path="/wishlist" element={<WishlistPage />} />

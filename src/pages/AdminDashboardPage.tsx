@@ -4,6 +4,7 @@ import {
   ALL_CATEGORIES,
   ALL_FABRICS,
   ALL_SIZES,
+  STANDARD_SIZE_ROWS,
   STORE_IMAGES,
   UAE_EMIRATES,
 } from '../data/catalogData';
@@ -277,6 +278,10 @@ export function AdminDashboardPage() {
       featured: false,
       active: true,
       categories: ['Ready to Wear', 'Unstitched'],
+      sizeGuide: {
+        note: 'Standard tailored fit guide.',
+        rows: STANDARD_SIZE_ROWS,
+      },
     });
     setBrandFormOpen(true);
   };
@@ -1036,6 +1041,169 @@ export function AdminDashboardPage() {
                 }
                 className="px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5] sm:col-span-2"
               />
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-[#6B6258] mb-1">Size Guide Note / Description</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Standard Sana Safinaz tailored silhouette chart."
+                  value={editingBrand.sizeGuide?.note || ''}
+                  onChange={(e) =>
+                    setEditingBrand({
+                      ...editingBrand,
+                      sizeGuide: {
+                        rows: editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS,
+                        note: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"
+                />
+              </div>
+              <div className="sm:col-span-2 overflow-x-auto bg-[#FAF8F5] p-3 border border-[#E6DFD5]">
+                <label className="block text-xs font-semibold text-[#1C1917] mb-2 uppercase tracking-wider">
+                  Editable Size Chart (Inches)
+                </label>
+                <table className="w-full text-[10px] border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E6DFD5]">
+                      <th className="py-1 px-1 text-left">Size</th>
+                      <th className="py-1 px-1 text-left">Chest</th>
+                      <th className="py-1 px-1 text-left">Waist</th>
+                      <th className="py-1 px-1 text-left">Hip</th>
+                      <th className="py-1 px-1 text-left">Shoulder</th>
+                      <th className="py-1 px-1 text-left">Shirt L</th>
+                      <th className="py-1 px-1 text-left">Sleeve</th>
+                      <th className="py-1 px-1 text-left">Trouser</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS).map((row, idx) => (
+                      <tr key={idx} className="border-b border-[#F3EFE9] last:border-0">
+                        <td className="py-1 px-0.5">
+                          <input
+                            type="text"
+                            value={row.size}
+                            onChange={(e) => {
+                              const newRows = [...(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS)];
+                              newRows[idx] = { ...row, size: e.target.value };
+                              setEditingBrand({
+                                ...editingBrand,
+                                sizeGuide: { note: editingBrand.sizeGuide?.note || '', rows: newRows },
+                              });
+                            }}
+                            className="w-10 bg-transparent border-0 focus:ring-0 px-0.5"
+                          />
+                        </td>
+                        <td className="py-1 px-0.5">
+                          <input
+                            type="text"
+                            value={row.chestIn}
+                            onChange={(e) => {
+                              const newRows = [...(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS)];
+                              newRows[idx] = { ...row, chestIn: e.target.value };
+                              setEditingBrand({
+                                ...editingBrand,
+                                sizeGuide: { note: editingBrand.sizeGuide?.note || '', rows: newRows },
+                              });
+                            }}
+                            className="w-10 bg-transparent border-0 focus:ring-0 px-0.5"
+                          />
+                        </td>
+                        <td className="py-1 px-0.5">
+                          <input
+                            type="text"
+                            value={row.waistIn}
+                            onChange={(e) => {
+                              const newRows = [...(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS)];
+                              newRows[idx] = { ...row, waistIn: e.target.value };
+                              setEditingBrand({
+                                ...editingBrand,
+                                sizeGuide: { note: editingBrand.sizeGuide?.note || '', rows: newRows },
+                              });
+                            }}
+                            className="w-10 bg-transparent border-0 focus:ring-0 px-0.5"
+                          />
+                        </td>
+                        <td className="py-1 px-0.5">
+                          <input
+                            type="text"
+                            value={row.hipIn}
+                            onChange={(e) => {
+                              const newRows = [...(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS)];
+                              newRows[idx] = { ...row, hipIn: e.target.value };
+                              setEditingBrand({
+                                ...editingBrand,
+                                sizeGuide: { note: editingBrand.sizeGuide?.note || '', rows: newRows },
+                              });
+                            }}
+                            className="w-10 bg-transparent border-0 focus:ring-0 px-0.5"
+                          />
+                        </td>
+                        <td className="py-1 px-0.5">
+                          <input
+                            type="text"
+                            value={row.shoulderIn}
+                            onChange={(e) => {
+                              const newRows = [...(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS)];
+                              newRows[idx] = { ...row, shoulderIn: e.target.value };
+                              setEditingBrand({
+                                ...editingBrand,
+                                sizeGuide: { note: editingBrand.sizeGuide?.note || '', rows: newRows },
+                              });
+                            }}
+                            className="w-10 bg-transparent border-0 focus:ring-0 px-0.5"
+                          />
+                        </td>
+                        <td className="py-1 px-0.5">
+                          <input
+                            type="text"
+                            value={row.shirtLengthIn}
+                            onChange={(e) => {
+                              const newRows = [...(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS)];
+                              newRows[idx] = { ...row, shirtLengthIn: e.target.value };
+                              setEditingBrand({
+                                ...editingBrand,
+                                sizeGuide: { note: editingBrand.sizeGuide?.note || '', rows: newRows },
+                              });
+                            }}
+                            className="w-10 bg-transparent border-0 focus:ring-0 px-0.5"
+                          />
+                        </td>
+                        <td className="py-1 px-0.5">
+                          <input
+                            type="text"
+                            value={row.sleeveLengthIn}
+                            onChange={(e) => {
+                              const newRows = [...(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS)];
+                              newRows[idx] = { ...row, sleeveLengthIn: e.target.value };
+                              setEditingBrand({
+                                ...editingBrand,
+                                sizeGuide: { note: editingBrand.sizeGuide?.note || '', rows: newRows },
+                              });
+                            }}
+                            className="w-10 bg-transparent border-0 focus:ring-0 px-0.5"
+                          />
+                        </td>
+                        <td className="py-1 px-0.5">
+                          <input
+                            type="text"
+                            value={row.trouserLengthIn}
+                            onChange={(e) => {
+                              const newRows = [...(editingBrand.sizeGuide?.rows || STANDARD_SIZE_ROWS)];
+                              newRows[idx] = { ...row, trouserLengthIn: e.target.value };
+                              setEditingBrand({
+                                ...editingBrand,
+                                sizeGuide: { note: editingBrand.sizeGuide?.note || '', rows: newRows },
+                              });
+                            }}
+                            className="w-10 bg-transparent border-0 focus:ring-0 px-0.5"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div className="flex items-center gap-4">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
