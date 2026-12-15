@@ -47,7 +47,7 @@ export function Navbar() {
 
   const currentAnnouncement =
     siteContent.announcements[announcementIdx % Math.max(1, siteContent.announcements.length)] ||
-    'Cash on Delivery across all 7 Emirates';
+    'COD Available Across UAE';
 
   const searchSuggestions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

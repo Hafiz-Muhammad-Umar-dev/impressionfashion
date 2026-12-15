@@ -358,7 +358,7 @@ export function ProductDetailPage() {
                     <Check className="w-4 h-4" /> Added to Bag
                   </>
                 ) : product.stock > 0 ? (
-                  'Add to Cart'
+                  'Add to Bag'
                 ) : (
                   'Out of Stock'
                 )}
