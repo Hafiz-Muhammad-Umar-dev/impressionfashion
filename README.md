@@ -1,20 +1,28 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# IMPRESSION — Pakistani Women's Fashion UAE
 
-# Run and deploy your AI Studio app
-
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/cce7656f-949b-40cc-a091-98a7a9dc519c
+React + Vite storefront with an Express API (`server/app.js`). The API is deployed
+as a Vercel Function (`api/index.js`) and persists data in Upstash Redis on Vercel.
 
 ## Run Locally
 
-**Prerequisites:**  Node.js
+**Prerequisites:** Node.js 22+
 
+1. Install dependencies: `npm install`
+2. Run `npm run dev` (starts the Express API on port 3001 and Vite on port 3000).
+   Locally, data is stored in `data/store.json` and `data/images/`.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Deploy on Vercel
+
+Vercel Functions do not have a persistent disk, so a Redis database is required in
+production (local file storage would be lost / read-only and orders fail with
+"Order storage is temporarily unavailable").
+
+1. Push the repository to GitHub and import it in Vercel (Framework preset: Vite).
+2. In the Vercel project, open **Storage** → **Create Database** → **Upstash for Redis**
+   and choose the free plan. Connect it to the project (this adds
+   `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, which the server reads
+   automatically; Vercel KV names `KV_REST_API_URL` / `KV_REST_API_TOKEN` also work).
+3. In **Settings → Environment Variables**, set `ADMIN_USERNAME` and `ADMIN_PASSWORD`
+   for the admin dashboard (defaults are `admin` / `admin1122`).
+4. Redeploy so the new environment variables are loaded.
+5. Check `https://<your-domain>/api/health` — it should return `"storage":"redis"`.

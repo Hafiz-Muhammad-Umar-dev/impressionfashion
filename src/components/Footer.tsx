@@ -241,7 +241,7 @@ export function Footer() {
       <div className="border-t border-[#2E2925]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#9A9086]">
           <p>&copy; {new Date().getFullYear()} IMPRESSION UAE. All rights reserved.</p>
-          <p>Serving all 7 Emirates in AED · Cash on Delivery Available</p>
+          <p>A Digital Experience by UmexoLabs</p>
         </div>
       </div>
     </footer>

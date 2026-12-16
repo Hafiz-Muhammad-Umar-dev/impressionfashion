@@ -1,7 +1,9 @@
 import { apiRequest } from './api';
 
 const MAX_DIMENSION = 1000;
-const MAX_OUTPUT_BYTES = 1.4 * 1024 * 1024;
+// Keep the base64 data URL comfortably under 1 MB so it fits Upstash Redis /
+// Vercel KV request and value limits on the free tier.
+const MAX_OUTPUT_BYTES = 700 * 1024;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 function readFileAsDataUrl(file: File): Promise<string> {

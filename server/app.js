@@ -621,10 +621,10 @@ app.post(
       match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
     const base64 = match[2].replace(/\s+/g, '');
     const byteSize = Buffer.byteLength(base64, 'base64');
-    if (byteSize > 2 * 1024 * 1024) {
+    if (byteSize > 700 * 1024) {
       return res
         .status(400)
-        .json({ error: 'Image is too large. Please use an image under 2 MB.' });
+        .json({ error: 'Image is too large. Please use an image under 700 KB.' });
     }
     const id = `img-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
     await writeImageDataUrl(id, `data:${contentType};base64,${base64}`);
