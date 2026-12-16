@@ -9,8 +9,6 @@ export function WishlistPage() {
     wishlistIds,
     toggleWishlist,
     addToCart,
-    user,
-    signInWithGoogle,
   } = useStore();
 
   const [chosenSizes, setChosenSizes] = useState<Record<string, string>>({});
@@ -42,15 +40,6 @@ export function WishlistPage() {
             My Wishlist ({savedProducts.length})
           </h1>
         </div>
-        {!user && (
-          <button
-            type="button"
-            onClick={signInWithGoogle}
-            className="px-5 py-2.5 border border-[#1C1917] text-xs uppercase tracking-widest hover:bg-[#1C1917] hover:text-white transition-boutique cursor-pointer self-start sm:self-auto"
-          >
-            Sign In with Google to Sync Wishlist
-          </button>
-        )}
       </div>
 
       {savedProducts.length === 0 ? (

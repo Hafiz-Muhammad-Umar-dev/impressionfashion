@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { BUSINESS_INFO, STORE_IMAGES, UAE_EMIRATES } from '../data/catalogData';
-import { db } from '../lib/firebase';
+import { apiRequest } from '../lib/api';
 import { useStore } from '../context/StoreContext';
 
 export function AboutPage() {
@@ -62,14 +61,15 @@ export function ContactPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'contactMessages'), {
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        phone: phone.trim(),
-        subject: subject.trim(),
-        message: message.trim(),
-        status: 'new',
-        createdAt: serverTimestamp(),
+      await apiRequest('/contact', {
+        method: 'POST',
+        body: {
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          subject: subject.trim(),
+          message: message.trim(),
+        },
       });
       setSent(true);
       setName('');

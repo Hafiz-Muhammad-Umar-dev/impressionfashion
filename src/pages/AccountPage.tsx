@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LogOut, MapPin, Package, ShieldCheck, Trash2, User as UserIcon } from 'lucide-react';
+import { MapPin, Package, ShieldCheck, Trash2, User as UserIcon } from 'lucide-react';
 import { UAE_EMIRATES } from '../data/catalogData';
 import { useStore } from '../context/StoreContext';
 import { SavedAddress, UaeEmirate } from '../types';
@@ -9,12 +9,8 @@ type AccountTab = 'profile' | 'addresses' | 'orders' | 'wishlist';
 
 export function AccountPage() {
   const {
-    authReady,
-    user,
     isAdmin,
     customerProfile,
-    signInWithGoogle,
-    signOut,
     updateCustomerProfile,
     saveCustomerAddress,
     removeCustomerAddress,
@@ -29,6 +25,7 @@ export function AccountPage() {
 
   const [activeTab, setActiveTab] = useState<AccountTab>('profile');
   const [fullName, setFullName] = useState(customerProfile?.fullName || '');
+  const [email, setEmail] = useState(customerProfile?.email || '');
   const [phone, setPhone] = useState(customerProfile?.phone || '');
   const [savingProfile, setSavingProfile] = useState(false);
 
@@ -46,59 +43,18 @@ export function AccountPage() {
   React.useEffect(() => {
     if (customerProfile) {
       setFullName(customerProfile.fullName || '');
+      setEmail(customerProfile.email || '');
       setPhone(customerProfile.phone || '');
       setAddrName(customerProfile.fullName || '');
       setAddrPhone(customerProfile.phone || '');
     }
   }, [customerProfile]);
 
-  if (!authReady) {
-    return (
-      <div className="max-w-3xl mx-auto px-6 py-20 text-center text-sm text-[#6B6258]">
-        Verifying session...
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <div className="max-w-lg mx-auto px-4 sm:px-6 py-16">
-        <div className="bg-white border border-[#E6DFD5] p-8 sm:p-10 text-center">
-          <p className="font-display text-2xl tracking-[0.22em] text-[#1C1917] mb-3">
-            IMPRESSION
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl text-[#1C1917]">
-            Customer Account
-          </h1>
-          <p className="text-sm text-[#6B6258] leading-relaxed mt-3 mb-8">
-            Sign in securely with your Google Account to manage your UAE delivery addresses, view order details and tracking updates, and sync your wishlist across devices.
-          </p>
-          <button
-            type="button"
-            onClick={signInWithGoogle}
-            className="w-full py-3.5 px-6 bg-[#1C1917] text-white text-xs font-semibold tracking-widest uppercase hover:bg-[#332E2A] transition-boutique cursor-pointer"
-          >
-            Continue with Google
-          </button>
-          <div className="mt-6 pt-6 border-t border-[#F3EFE9] text-xs text-[#6B6258] space-y-1.5">
-            <p>No separate password to remember — protected by Google Authentication.</p>
-            <p>
-              Looking to check an order?{' '}
-              <Link to="/track-order" className="text-[#1C1917] underline underline-offset-4">
-                Track My Order
-              </Link>
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingProfile(true);
     try {
-      await updateCustomerProfile({ fullName, phone });
+      await updateCustomerProfile({ fullName, email, phone });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not update profile', 'error');
     } finally {
@@ -147,9 +103,11 @@ export function AccountPage() {
             My Account
           </p>
           <h1 className="font-display text-4xl text-[#1C1917]">
-            Welcome, {customerProfile?.fullName || user.displayName}
+            Welcome, {customerProfile?.fullName || 'Guest'}
           </h1>
-          <p className="text-xs text-[#6B6258] mt-1">{user.email}</p>
+          <p className="text-xs text-[#6B6258] mt-1">
+            {customerProfile?.email || 'Complete your profile below'}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -162,14 +120,6 @@ export function AccountPage() {
               Admin Dashboard
             </Link>
           )}
-          <button
-            type="button"
-            onClick={signOut}
-            className="inline-flex items-center gap-2 px-4 py-2.5 border border-[#E6DFD5] text-xs uppercase tracking-wider hover:border-[#1C1917] cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign Out
-          </button>
         </div>
       </div>
 
@@ -222,13 +172,14 @@ export function AccountPage() {
                 </div>
                 <div>
                   <label className="block text-xs uppercase tracking-wider text-[#6B6258] mb-1.5">
-                    Verified Email Address
+                    Email Address
                   </label>
                   <input
                     type="email"
-                    disabled
-                    value={user.email || ''}
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#F3EFE9] border border-[#E6DFD5] text-[#6B6258]"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full px-3.5 py-2.5 text-sm bg-[#FAF8F5] border border-[#E6DFD5]"
                   />
                 </div>
                 <div>
@@ -395,7 +346,11 @@ export function AccountPage() {
                     No Orders Placed Yet
                   </p>
                   <p className="text-sm text-[#6B6258] mb-5">
-                    When you place an order with IMPRESSION, live tracking and receipts appear here.
+                    When you place an order with IMPRESSION on this device, live tracking and receipts appear here. You can also{' '}
+                    <Link to="/track-order" className="underline text-[#1C1917]">
+                      track any order
+                    </Link>{' '}
+                    with your order number and email.
                   </p>
                   <Link
                     to="/shop"

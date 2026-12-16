@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ALL_CATEGORIES,
@@ -9,6 +9,7 @@ import {
   UAE_EMIRATES,
 } from '../data/catalogData';
 import { useStore } from '../context/StoreContext';
+import { uploadProductImage } from '../lib/imageUpload';
 import {
   Brand,
   Coupon,
@@ -46,9 +47,9 @@ const ALL_ORDER_STATUSES: OrderStatus[] = [
 export function AdminDashboardPage() {
   const {
     authReady,
-    user,
     isAdmin,
-    signInWithGoogle,
+    adminLogin,
+    adminLogout,
     allProductsAdmin,
     allBrandsAdmin,
     siteContent,
@@ -59,7 +60,7 @@ export function AdminDashboardPage() {
     adminSubscriberCount,
     adminDataLoading,
     loadAdminDashboardData,
-    syncBaselineCatalogToFirestore,
+    syncBaselineCatalogToServer,
     upsertProduct,
     deleteProduct,
     upsertBrand,
@@ -86,6 +87,15 @@ export function AdminDashboardPage() {
   // Product form state
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [prodFormOpen, setProdFormOpen] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const productFormRef = useRef<HTMLFormElement | null>(null);
+
+  // Inline row editing state for the products table
+  const [inlineEditId, setInlineEditId] = useState<string | null>(null);
+  const [inlineDraft, setInlineDraft] = useState<Product | null>(null);
+  const [savingInline, setSavingInline] = useState(false);
 
   // Brand form state
   const [editingBrand, setEditingBrand] = useState<Brand | null>(null);
@@ -106,22 +116,25 @@ export function AdminDashboardPage() {
   const [adminUsername, setAdminUsername] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [adminLoginError, setAdminLoginError] = useState('');
-  const [localAdminAuth, setLocalAdminAuth] = useState<boolean>(
-    () => sessionStorage.getItem('impression_admin_auth') === 'true'
-  );
+  const [loggingIn, setLoggingIn] = useState(false);
 
-  const handleAdminLogin = (e: React.FormEvent) => {
+  const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (adminUsername.trim() === 'admin' && adminPassword === 'admin1122') {
-      sessionStorage.setItem('impression_admin_auth', 'true');
-      setLocalAdminAuth(true);
-      showToast('Admin logged in successfully', 'success');
-    } else {
-      setAdminLoginError('Invalid username or password. (Use username: admin, password: admin1122)');
+    setAdminLoginError('');
+    setLoggingIn(true);
+    try {
+      await adminLogin(adminUsername.trim(), adminPassword);
+      setAdminPassword('');
+    } catch (err) {
+      setAdminLoginError(
+        err instanceof Error ? err.message : 'Invalid username or password.'
+      );
+    } finally {
+      setLoggingIn(false);
     }
   };
 
-  const hasAdminAccess = isAdmin || localAdminAuth;
+  const hasAdminAccess = isAdmin;
 
   useEffect(() => {
     setCmsDraft(siteContent);
@@ -132,6 +145,15 @@ export function AdminDashboardPage() {
       loadAdminDashboardData();
     }
   }, [hasAdminAccess, loadAdminDashboardData]);
+
+  useEffect(() => {
+    if (prodFormOpen && editingProduct) {
+      productFormRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }
+  }, [prodFormOpen, editingProduct?.id]);
 
   const metrics = useMemo(() => {
     const total = adminOrders.length;
@@ -219,22 +241,12 @@ export function AdminDashboardPage() {
             )}
             <button
               type="submit"
-              className="w-full py-3.5 bg-[#1C1917] text-white text-xs font-semibold uppercase tracking-widest hover:bg-[#332E2A] transition-boutique cursor-pointer"
+              disabled={loggingIn}
+              className="w-full py-3.5 bg-[#1C1917] text-white text-xs font-semibold uppercase tracking-widest hover:bg-[#332E2A] transition-boutique cursor-pointer disabled:opacity-50"
             >
-              Login to Admin Dashboard
+              {loggingIn ? 'Signing In...' : 'Login to Admin Dashboard'}
             </button>
           </form>
-
-          <div className="pt-4 border-t border-[#F3EFE9] flex items-center justify-between text-xs text-[#6B6258]">
-            <span>Or sign in with authorized Google account</span>
-            <button
-              type="button"
-              onClick={signInWithGoogle}
-              className="text-[#1C1917] underline underline-offset-4 font-medium cursor-pointer"
-            >
-              Google Sign-In
-            </button>
-          </div>
         </div>
       </div>
     );
@@ -258,11 +270,151 @@ export function AdminDashboardPage() {
       priceAed: 295,
       stock: 15,
       salesCount: 0,
-      images: [STORE_IMAGES.luxuryPret],
+      images: [],
       description: '',
       published: true,
       featured: false,
     });
+    setImageUrlInput('');
+    setImageError('');
+    setInlineEditId(null);
+    setInlineDraft(null);
+    setProdFormOpen(true);
+  };
+
+  const handleProductImageFiles = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    setImageError('');
+    setUploadingImages(true);
+    try {
+      const uploadedUrls: string[] = [];
+      const failures: string[] = [];
+      for (const file of files.slice(0, 6)) {
+        try {
+          const url = await uploadProductImage(file);
+          uploadedUrls.push(url);
+        } catch (err) {
+          failures.push(
+            err instanceof Error ? err.message : 'Could not upload image.'
+          );
+        }
+      }
+      if (uploadedUrls.length === 0) {
+        throw new Error(failures[0] || 'Could not upload image.');
+      }
+      const existingImages = (editingProduct?.images || []).filter(Boolean);
+      const nextImages = [...existingImages, ...uploadedUrls].slice(0, 8);
+      setEditingProduct((prev) =>
+        prev ? { ...prev, images: nextImages } : prev
+      );
+      // Auto-fill the image URL field with the cover image URL.
+      setImageUrlInput(nextImages[0] || '');
+      if (failures.length > 0) {
+        setImageError(
+          `${failures.length} image(s) could not be uploaded: ${failures[0]}`
+        );
+      }
+      showToast(
+        uploadedUrls.length > 1
+          ? `${uploadedUrls.length} images uploaded`
+          : 'Image uploaded',
+        'success'
+      );
+    } catch (err) {
+      setImageError(
+        err instanceof Error ? err.message : 'Could not upload image.'
+      );
+    } finally {
+      setUploadingImages(false);
+    }
+  };
+
+  const addProductImageUrl = () => {
+    const url = imageUrlInput.trim();
+    if (!url) return;
+    setEditingProduct((prev) =>
+      prev
+        ? {
+            ...prev,
+            images: prev.images.includes(url)
+              ? prev.images
+              : [...prev.images.filter(Boolean), url].slice(0, 8),
+          }
+        : prev
+    );
+    setImageError('');
+  };
+
+  const removeProductImage = (index: number) => {
+    if (!editingProduct) return;
+    const nextImages = editingProduct.images.filter((_, i) => i !== index);
+    setEditingProduct({ ...editingProduct, images: nextImages });
+    setImageUrlInput(nextImages.filter(Boolean)[0] || '');
+  };
+
+  const beginInlineEdit = (product: Product) => {
+    setProdFormOpen(false);
+    setInlineEditId(product.id);
+    setInlineDraft({
+      ...product,
+      images: product.images || [],
+      sizes: product.sizes || [],
+      colors: product.colors || [],
+    });
+  };
+
+  const cancelInlineEdit = () => {
+    setInlineEditId(null);
+    setInlineDraft(null);
+    setSavingInline(false);
+  };
+
+  const saveInlineEdit = async () => {
+    if (!inlineDraft || savingInline) return;
+    const title = inlineDraft.title.trim();
+    if (!title) {
+      showToast('Product title is required.', 'error');
+      return;
+    }
+    if (!Number.isFinite(inlineDraft.priceAed) || inlineDraft.priceAed < 1) {
+      showToast('Please enter a valid selling price.', 'error');
+      return;
+    }
+    if (!Number.isFinite(inlineDraft.stock) || inlineDraft.stock < 0) {
+      showToast('Please enter a valid stock quantity.', 'error');
+      return;
+    }
+    const chosenBrand = allBrandsAdmin.find(
+      (b) => b.id === inlineDraft.brandId
+    );
+    setSavingInline(true);
+    const ok = await upsertProduct({
+      ...inlineDraft,
+      title,
+      brandName: chosenBrand?.name || inlineDraft.brandName,
+      images: (inlineDraft.images || []).filter(Boolean),
+    });
+    setSavingInline(false);
+    if (ok) {
+      setInlineEditId(null);
+      setInlineDraft(null);
+    }
+  };
+
+  const openFullProductEditor = (product: Product) => {
+    cancelInlineEdit();
+    setEditingProduct({
+      ...product,
+      images: product.images || [],
+      sizes: product.sizes || [],
+      colors: product.colors || [],
+    });
+    setImageUrlInput((product.images || []).filter(Boolean)[0] || '');
+    setImageError('');
     setProdFormOpen(true);
   };
 
@@ -297,7 +449,7 @@ export function AdminDashboardPage() {
             IMPRESSION Admin Dashboard
           </h1>
           <p className="text-xs text-[#6B6258] mt-1">
-            Signed in as {user?.email || 'Administrator (Credentials)'}
+            Signed in as Store Administrator
           </p>
         </div>
 
@@ -308,14 +460,14 @@ export function AdminDashboardPage() {
             onClick={async () => {
               setSyncingCatalog(true);
               try {
-                await syncBaselineCatalogToFirestore();
+                await syncBaselineCatalogToServer();
               } finally {
                 setSyncingCatalog(false);
               }
             }}
             className="px-4 py-2.5 bg-[#B08D57] text-[#1C1917] text-xs font-semibold uppercase tracking-wider cursor-pointer disabled:opacity-50"
           >
-            {syncingCatalog ? 'Syncing Cloud...' : 'Sync Catalog to Firestore'}
+            {syncingCatalog ? 'Syncing Catalog...' : 'Sync Catalog to Server'}
           </button>
           <button
             type="button"
@@ -323,6 +475,13 @@ export function AdminDashboardPage() {
             className="px-4 py-2.5 border border-[#E6DFD5] bg-white text-xs uppercase tracking-wider cursor-pointer hover:border-[#1C1917]"
           >
             Refresh Data
+          </button>
+          <button
+            type="button"
+            onClick={adminLogout}
+            className="px-4 py-2.5 border border-[#E6DFD5] bg-white text-xs uppercase tracking-wider cursor-pointer hover:border-[#1C1917]"
+          >
+            Logout
           </button>
         </div>
       </div>
@@ -354,7 +513,7 @@ export function AdminDashboardPage() {
       </div>
 
       {adminDataLoading && (
-        <p className="text-xs text-[#6B6258] mb-4">Refreshing Firestore records...</p>
+        <p className="text-xs text-[#6B6258] mb-4">Refreshing records...</p>
       )}
 
       {/* TAB 1: OVERVIEW */}
@@ -633,18 +792,24 @@ export function AdminDashboardPage() {
 
           {prodFormOpen && editingProduct && (
             <form
+              ref={productFormRef}
               onSubmit={async (e) => {
                 e.preventDefault();
                 const chosenBrand = allBrandsAdmin.find(
                   (b) => b.id === editingProduct.brandId
                 );
-                await upsertProduct({
+                const ok = await upsertProduct({
                   ...editingProduct,
                   brandName: chosenBrand?.name || editingProduct.brandName,
+                  images: (editingProduct.images || []).filter(Boolean),
                 });
-                setProdFormOpen(false);
+                if (ok) {
+                  setProdFormOpen(false);
+                  setImageUrlInput('');
+                  setImageError('');
+                }
               }}
-              className="bg-white border border-[#B08D57] p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs"
+              className="bg-white border border-[#B08D57] p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs scroll-mt-6"
             >
               <div className="sm:col-span-2 lg:col-span-3 flex justify-between items-center pb-2 border-b border-[#E6DFD5]">
                 <h3 className="font-display text-2xl text-[#1C1917]">
@@ -818,19 +983,95 @@ export function AdminDashboardPage() {
                   className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"
                 />
               </div>
-              <div>
-                <label className="block text-[#6B6258] mb-1">Primary Image URL</label>
-                <input
-                  type="text"
-                  value={editingProduct.images[0] || ''}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      images: [e.target.value, ...editingProduct.images.slice(1)].filter(Boolean),
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5]"
-                />
+              <div className="sm:col-span-2 lg:col-span-3 space-y-3 pt-2 border-t border-[#F3EFE9]">
+                <label className="block text-[#6B6258] font-semibold">
+                  Product Images (first image is used as the cover)
+                </label>
+                <p className="text-[11px] text-[#6B6258] -mt-2">
+                  Import karte hi image URL khud niche URL field mein aa jayega.
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    className={`px-4 py-2.5 bg-[#1C1917] text-white uppercase tracking-wider cursor-pointer ${
+                      uploadingImages ? 'opacity-60' : ''
+                    }`}
+                  >
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      disabled={uploadingImages}
+                      onChange={handleProductImageFiles}
+                    />
+                    {uploadingImages ? 'Uploading Images...' : 'Import Images'}
+                  </label>
+                  <span className="text-[11px] text-[#6B6258]">
+                    PNG, JPG or WEBP · choose multiple files at once
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={imageUrlInput}
+                    onChange={(e) => setImageUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addProductImageUrl();
+                      }
+                    }}
+                    placeholder="Image URL (auto-filled after import, or paste your own)"
+                    className="flex-1 px-3 py-2 bg-[#FAF8F5] border border-[#E6DFD5] font-mono text-[11px]"
+                    title="Cover image URL"
+                  />
+                  <button
+                    type="button"
+                    onClick={addProductImageUrl}
+                    className="px-4 py-2 border border-[#E6DFD5] bg-white uppercase tracking-wider cursor-pointer hover:border-[#1C1917]"
+                  >
+                    Add URL
+                  </button>
+                </div>
+                {imageError && (
+                  <p className="text-[#7F1D1D] bg-[#FEF2F2] border border-[#FECACA] p-2">
+                    {imageError}
+                  </p>
+                )}
+                {editingProduct.images.filter(Boolean).length === 0 ? (
+                  <p className="text-[11px] text-[#6B6258] bg-[#FAF8F5] border border-dashed border-[#E6DFD5] p-4 text-center">
+                    No images added yet. Import image files so this product shows
+                    properly on the website.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-3">
+                    {editingProduct.images.filter(Boolean).map((img, idx) => (
+                      <div
+                        key={`${idx}-${img.slice(-24)}`}
+                        className="relative w-24 h-28 border border-[#E6DFD5] bg-[#F3EFE9]"
+                      >
+                        <img
+                          src={img}
+                          alt="Product preview"
+                          className="w-full h-full object-cover"
+                        />
+                        {idx === 0 && (
+                          <span className="absolute top-1 left-1 bg-[#1C1917] text-white text-[9px] px-1.5 py-0.5 uppercase tracking-wider">
+                            Cover
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Remove image"
+                          onClick={() => removeProductImage(idx)}
+                          className="absolute top-1 right-1 w-5 h-5 bg-white border border-[#E6DFD5] leading-none cursor-pointer hover:border-[#7F1D1D] hover:text-[#7F1D1D]"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-4 pt-5">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -907,9 +1148,10 @@ export function AdminDashboardPage() {
               <div className="sm:col-span-2 lg:col-span-3">
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-[#1C1917] text-white uppercase tracking-widest font-semibold cursor-pointer"
+                  disabled={uploadingImages}
+                  className="px-6 py-2.5 bg-[#1C1917] text-white uppercase tracking-widest font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  Save Product
+                  {uploadingImages ? 'Uploading Images...' : 'Save Product'}
                 </button>
               </div>
             </form>
@@ -929,46 +1171,217 @@ export function AdminDashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3EFE9]">
-                {allProductsAdmin.map((p) => (
-                  <tr key={p.id}>
-                    <td className="py-3 px-4 font-medium text-[#1C1917]">{p.title}</td>
-                    <td className="py-3 px-4">{p.brandName}</td>
-                    <td className="py-3 px-4">{p.category}</td>
-                    <td className="py-3 px-4">AED {p.priceAed.toLocaleString()}</td>
-                    <td className="py-3 px-4">{p.stock}</td>
-                    <td className="py-3 px-4">
-                      {p.published ? 'Published' : 'Unpublished'}
-                    </td>
-                    <td className="py-3 px-4 text-right space-x-3 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingProduct(p);
-                          setProdFormOpen(true);
-                        }}
-                        className="text-[#1C1917] hover:underline cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          upsertProduct({ ...p, published: !p.published })
-                        }
-                        className="text-[#B08D57] hover:underline cursor-pointer"
-                      >
-                        {p.published ? 'Unpublish' : 'Publish'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteProduct(p.id)}
-                        className="text-[#7F1D1D] hover:underline cursor-pointer"
-                      >
-                        Delete
-                      </button>
+                {allProductsAdmin.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 px-4 text-center text-[#6B6258]">
+                      No products yet. Click "+ Add Product" to create your first product.
                     </td>
                   </tr>
-                ))}
+                )}
+                {allProductsAdmin.map((p) => {
+                  const isEditingRow = inlineEditId === p.id && inlineDraft;
+                  if (isEditingRow) {
+                    return (
+                      <tr key={p.id} className="bg-[#FAF8F5]">
+                        <td className="py-2 px-3">
+                          <input
+                            type="text"
+                            aria-label="Product title"
+                            value={inlineDraft.title}
+                            onChange={(e) =>
+                              setInlineDraft({
+                                ...inlineDraft,
+                                title: e.target.value,
+                              })
+                            }
+                            className="w-full min-w-40 px-2 py-1.5 bg-white border border-[#E6DFD5] text-xs"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <select
+                            aria-label="Product brand"
+                            value={inlineDraft.brandId}
+                            onChange={(e) => {
+                              const brand = allBrandsAdmin.find(
+                                (b) => b.id === e.target.value
+                              );
+                              setInlineDraft({
+                                ...inlineDraft,
+                                brandId: e.target.value,
+                                brandName: brand?.name || inlineDraft.brandName,
+                              });
+                            }}
+                            className="w-full min-w-28 px-2 py-1.5 bg-white border border-[#E6DFD5] text-xs"
+                          >
+                            {!allBrandsAdmin.some(
+                              (b) => b.id === inlineDraft.brandId
+                            ) && (
+                              <option value={inlineDraft.brandId}>
+                                {inlineDraft.brandName || inlineDraft.brandId}
+                              </option>
+                            )}
+                            {allBrandsAdmin.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-3">
+                          <select
+                            aria-label="Product category"
+                            value={inlineDraft.category}
+                            onChange={(e) =>
+                              setInlineDraft({
+                                ...inlineDraft,
+                                category: e.target.value,
+                              })
+                            }
+                            className="w-full min-w-28 px-2 py-1.5 bg-white border border-[#E6DFD5] text-xs"
+                          >
+                            {!ALL_CATEGORIES.includes(inlineDraft.category) && (
+                              <option value={inlineDraft.category}>
+                                {inlineDraft.category}
+                              </option>
+                            )}
+                            {ALL_CATEGORIES.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            aria-label="Product price"
+                            min={1}
+                            value={inlineDraft.priceAed}
+                            onChange={(e) =>
+                              setInlineDraft({
+                                ...inlineDraft,
+                                priceAed: Number(e.target.value),
+                              })
+                            }
+                            className="w-full min-w-20 px-2 py-1.5 bg-white border border-[#E6DFD5] text-xs"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <input
+                            type="number"
+                            aria-label="Product stock"
+                            min={0}
+                            value={inlineDraft.stock}
+                            onChange={(e) =>
+                              setInlineDraft({
+                                ...inlineDraft,
+                                stock: Math.max(
+                                  0,
+                                  parseInt(e.target.value || '0', 10)
+                                ),
+                              })
+                            }
+                            className="w-full min-w-16 px-2 py-1.5 bg-white border border-[#E6DFD5] text-xs"
+                          />
+                        </td>
+                        <td className="py-2 px-3">
+                          <select
+                            aria-label="Product status"
+                            value={inlineDraft.published ? 'published' : 'unpublished'}
+                            onChange={(e) =>
+                              setInlineDraft({
+                                ...inlineDraft,
+                                published: e.target.value === 'published',
+                              })
+                            }
+                            className="w-full min-w-28 px-2 py-1.5 bg-white border border-[#E6DFD5] text-xs"
+                          >
+                            <option value="published">Published</option>
+                            <option value="unpublished">Unpublished</option>
+                          </select>
+                        </td>
+                        <td className="py-2 px-3 text-right space-x-3 whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={savingInline}
+                            onClick={saveInlineEdit}
+                            className="text-[#1C1917] font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            {savingInline ? 'Saving...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingInline}
+                            onClick={cancelInlineEdit}
+                            className="text-[#6B6258] hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingInline}
+                            onClick={() => deleteProduct(p.id)}
+                            className="text-[#7F1D1D] hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return (
+                    <tr key={p.id}>
+                      <td className="py-3 px-4 font-medium text-[#1C1917]">{p.title}</td>
+                      <td className="py-3 px-4">{p.brandName}</td>
+                      <td className="py-3 px-4">{p.category}</td>
+                      <td className="py-3 px-4">AED {p.priceAed.toLocaleString()}</td>
+                      <td className="py-3 px-4">{p.stock}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-block px-2 py-0.5 text-[10px] uppercase tracking-wider border ${
+                            p.published
+                              ? 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0]'
+                              : 'bg-[#FAF8F5] text-[#6B6258] border-[#E6DFD5]'
+                          }`}
+                        >
+                          {p.published ? 'Published' : 'Unpublished'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => beginInlineEdit(p)}
+                          className="text-[#1C1917] hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openFullProductEditor(p)}
+                          className="text-[#6B6258] hover:underline cursor-pointer"
+                        >
+                          Details
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            upsertProduct({ ...p, published: !p.published })
+                          }
+                          className="text-[#B08D57] hover:underline cursor-pointer"
+                        >
+                          {p.published ? 'Unpublish' : 'Publish'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteProduct(p.id)}
+                          className="text-[#7F1D1D] hover:underline cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

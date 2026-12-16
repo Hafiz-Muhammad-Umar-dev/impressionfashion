@@ -7,10 +7,7 @@ import { Order, UaeEmirate } from '../types';
 
 export function CheckoutPage() {
   const {
-    authReady,
-    user,
     customerProfile,
-    signInWithGoogle,
     cart,
     cartSubtotal,
     appliedCoupon,
@@ -47,7 +44,7 @@ export function CheckoutPage() {
   useEffect(() => {
     if (customerProfile) {
       setCustomerName((prev) => prev || customerProfile.fullName || '');
-      setEmail((prev) => prev || customerProfile.email || user?.email || '');
+      setEmail((prev) => prev || customerProfile.email || '');
       setPhone((prev) => prev || customerProfile.phone || '');
       const defAddr = customerProfile.savedAddresses?.[0];
       if (defAddr && !area) {
@@ -58,11 +55,8 @@ export function CheckoutPage() {
         setApartment(defAddr.apartment || '');
         setAddressNotes(defAddr.addressNotes || '');
       }
-    } else if (user) {
-      setCustomerName((prev) => prev || user.displayName || '');
-      setEmail((prev) => prev || user.email || '');
     }
-  }, [customerProfile, user, area]);
+  }, [customerProfile, area]);
 
   if (confirmedOrder) {
     return (
@@ -192,10 +186,6 @@ export function CheckoutPage() {
     if (submitLockRef.current || submitting) return;
     setFormError('');
 
-    if (!user) {
-      setFormError('Please sign in with Google to place your order securely.');
-      return;
-    }
     if (customerName.trim().length < 2) {
       setFormError('Please enter your full name.');
       return;
@@ -259,27 +249,6 @@ export function CheckoutPage() {
           ← Return to Bag
         </Link>
       </div>
-
-      {/* Sign In Gate */}
-      {authReady && !user && (
-        <div className="bg-white border border-[#B08D57] p-6 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-2xl text-[#1C1917]">
-              Sign In to Complete Your Order
-            </h2>
-            <p className="text-sm text-[#6B6258] mt-1">
-              Verify your account with Google Sign-In so your order receipt, tracking updates, and UAE addresses stay protected. Your bag is preserved.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={signInWithGoogle}
-            className="px-6 py-3 bg-[#1C1917] text-white text-xs font-semibold uppercase tracking-widest whitespace-nowrap cursor-pointer"
-          >
-            Sign In with Google
-          </button>
-        </div>
-      )}
 
       <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-7 space-y-8">
@@ -454,17 +423,15 @@ export function CheckoutPage() {
               </div>
             </div>
 
-            {user && (
-              <label className="flex items-center gap-2 text-xs text-[#6B6258] pt-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={saveAddress}
-                  onChange={(e) => setSaveAddress(e.target.checked)}
-                  className="accent-[#1C1917]"
-                />
-                <span>Save this delivery address to my IMPRESSION profile</span>
-              </label>
-            )}
+            <label className="flex items-center gap-2 text-xs text-[#6B6258] pt-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={saveAddress}
+                onChange={(e) => setSaveAddress(e.target.checked)}
+                className="accent-[#1C1917]"
+              />
+              <span>Save this delivery address to my IMPRESSION profile</span>
+            </label>
           </section>
 
           {/* STEP 3: Delivery Method */}
@@ -644,7 +611,7 @@ export function CheckoutPage() {
 
           <button
             type="submit"
-            disabled={submitting || !user}
+            disabled={submitting}
             className="w-full py-4 bg-[#1C1917] text-white text-xs font-semibold tracking-widest uppercase hover:bg-[#332E2A] disabled:opacity-40 transition-boutique cursor-pointer flex items-center justify-center gap-2"
           >
             <Lock className="w-3.5 h-3.5" />
@@ -653,7 +620,7 @@ export function CheckoutPage() {
 
           <p className="text-[11px] text-[#6B6258] flex items-center justify-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-[#B08D57]" />
-            Verified Firestore order storage &amp; live inventory protection
+            Secure order storage &amp; live inventory protection
           </p>
         </aside>
       </form>

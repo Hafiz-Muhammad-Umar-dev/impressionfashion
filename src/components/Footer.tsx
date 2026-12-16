@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { BUSINESS_INFO } from '../data/catalogData';
-import { db } from '../lib/firebase';
+import { apiRequest } from '../lib/api';
 
 export function Footer() {
   const [email, setEmail] = useState('');
@@ -19,10 +18,9 @@ export function Footer() {
     setSubmitting(true);
     setFeedback(null);
     try {
-      const subId = cleaned.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
-      await setDoc(doc(db, 'newsletterSubscribers', subId), {
-        email: cleaned,
-        subscribedAt: serverTimestamp(),
+      await apiRequest('/newsletter', {
+        method: 'POST',
+        body: { email: cleaned },
       });
       setFeedback({
         ok: true,

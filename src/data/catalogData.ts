@@ -1575,6 +1575,7 @@ export const ALL_CATEGORIES = [
   'Dresses',
   '2 Piece Suits',
   '3 Piece Suits',
+  'Shawls',
 ];
 
 export const ALL_COLLECTIONS = [

@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { doc, getDoc } from 'firebase/firestore';
 import { Check, Package, Search } from 'lucide-react';
-import { computeTrackingHash, db } from '../lib/firebase';
+import { ApiError, apiRequest } from '../lib/api';
 import { useStore } from '../context/StoreContext';
 import { OrderStatus, OrderTrackingRecord } from '../types';
 
@@ -18,7 +17,7 @@ const STANDARD_STAGES: OrderStatus[] = [
 
 export function TrackOrderPage() {
   const [searchParams] = useSearchParams();
-  const { user, customerOrders } = useStore();
+  const { customerOrders } = useStore();
 
   const [orderNumber, setOrderNumber] = useState(searchParams.get('order') || '');
   const [email, setEmail] = useState(searchParams.get('email') || '');
@@ -38,17 +37,26 @@ export function TrackOrderPage() {
     setError('');
     setTrackingRecord(null);
     try {
-      const hash = await computeTrackingHash(cleanOrder, cleanEmail);
-      const snap = await getDoc(doc(db, 'orderTracking', hash));
-      if (!snap.exists()) {
+      const res = await apiRequest<{ record: OrderTrackingRecord }>(
+        '/orders/track',
+        {
+          method: 'POST',
+          body: { orderNumber: cleanOrder, email: cleanEmail },
+        }
+      );
+      setTrackingRecord(res.record);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
         setError(
           'No matching order found. Please check your Order Number (e.g. IMP-...) and email address.'
         );
       } else {
-        setTrackingRecord(snap.data() as OrderTrackingRecord);
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to verify order tracking at this moment. Please try again.'
+        );
       }
-    } catch {
-      setError('Unable to verify order tracking at this moment. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -142,7 +150,7 @@ export function TrackOrderPage() {
       </form>
 
       {/* Signed-in Quick Orders Shortcut */}
-      {user && customerOrders.length > 0 && !trackingRecord && (
+      {customerOrders.length > 0 && !trackingRecord && (
         <div className="bg-[#F3EFE9] border border-[#E6DFD5] p-5 mb-8">
           <p className="text-xs uppercase tracking-wider text-[#6B6258] mb-3">
             Your Recent Orders

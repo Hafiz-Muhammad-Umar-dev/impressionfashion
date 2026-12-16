@@ -6,35 +6,13 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
 import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import {
-  auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  checkRedirectResult,
-  computeTrackingHash,
-  db,
-  handleFirestoreError,
-  OperationType,
-  signInWithGooglePopup,
-  signInWithGoogleRedirect,
-  signOutUser,
-  testConnection,
-} from '../lib/firebase';
+  ApiError,
+  apiRequest,
+  clearAdminToken,
+  getAdminToken,
+  setAdminToken,
+} from '../lib/api';
 import {
   DEFAULT_SITE_CONTENT,
   INITIAL_BRANDS,
@@ -61,6 +39,14 @@ const CART_STORAGE_KEY = 'impression_uae_cart_v1';
 const GUEST_WISHLIST_KEY = 'impression_uae_wishlist_v1';
 const RECENTLY_VIEWED_KEY = 'impression_uae_recent_v1';
 const APPLIED_COUPON_KEY = 'impression_uae_coupon_v1';
+const PROFILE_STORAGE_KEY = 'impression_uae_profile_v1';
+const ORDER_REFS_STORAGE_KEY = 'impression_uae_order_refs_v1';
+
+interface StoreUser {
+  uid: string;
+  displayName: string;
+  email: string;
+}
 
 interface ToastState {
   id: number;
@@ -83,15 +69,107 @@ interface PlaceOrderInput {
   saveAddressToProfile?: boolean;
 }
 
+interface CatalogResponse {
+  brands: Record<string, Brand>;
+  products: Record<string, Partial<Product>>;
+  deletedBrandIds: string[];
+  deletedProductIds: string[];
+  coupons: Record<string, Coupon>;
+  siteContent: SiteContentConfig | null;
+}
+
+interface AdminDashboardResponse {
+  orders: Order[];
+  customers: CustomerProfile[];
+  coupons: Record<string, Coupon>;
+  messages: ContactMessage[];
+  subscriberCount: number;
+}
+
+interface OrderRef {
+  orderNumber: string;
+  email: string;
+}
+
+function createDefaultProfile(): CustomerProfile {
+  const now = new Date().toISOString();
+  return {
+    uid: 'guest',
+    fullName: '',
+    email: '',
+    phone: '',
+    savedAddresses: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function loadProfile(): CustomerProfile {
+  try {
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<CustomerProfile>;
+      return {
+        ...createDefaultProfile(),
+        ...parsed,
+        savedAddresses: Array.isArray(parsed.savedAddresses)
+          ? parsed.savedAddresses
+          : [],
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return createDefaultProfile();
+}
+
+function persistProfile(profile: CustomerProfile): void {
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadOrderRefs(): OrderRef[] {
+  try {
+    const raw = localStorage.getItem(ORDER_REFS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function addOrderRef(ref: OrderRef): void {
+  try {
+    const refs = loadOrderRefs();
+    if (
+      !refs.some(
+        (r) => r.orderNumber === ref.orderNumber && r.email === ref.email
+      )
+    ) {
+      refs.unshift(ref);
+    }
+    localStorage.setItem(ORDER_REFS_STORAGE_KEY, JSON.stringify(refs.slice(0, 100)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface StoreContextValue {
   // Auth & User
   authReady: boolean;
-  user: User | null;
+  user: StoreUser | null;
   isAdmin: boolean;
-  customerProfile: CustomerProfile | null;
-  signInWithGoogle: () => Promise<void>;
-  signOut: () => Promise<void>;
-  updateCustomerProfile: (data: { fullName: string; phone: string }) => Promise<void>;
+  adminLogin: (username: string, password: string) => Promise<void>;
+  adminLogout: () => void;
+  customerProfile: CustomerProfile;
+  updateCustomerProfile: (data: {
+    fullName: string;
+    email?: string;
+    phone: string;
+  }) => Promise<void>;
   saveCustomerAddress: (address: SavedAddress) => Promise<void>;
   removeCustomerAddress: (addressId: string) => Promise<void>;
 
@@ -118,7 +196,11 @@ interface StoreContextValue {
   clearCart: () => void;
   applyCouponCode: (code: string) => Promise<{ ok: boolean; message: string }>;
   removeCoupon: () => void;
-  calculateDeliveryFee: (emirate: UaeEmirate, method: 'Standard UAE Delivery' | 'Express UAE Delivery', subtotal: number) => number;
+  calculateDeliveryFee: (
+    emirate: UaeEmirate,
+    method: 'Standard UAE Delivery' | 'Express UAE Delivery',
+    subtotal: number
+  ) => number;
 
   // Wishlist & Recently Viewed
   wishlistIds: string[];
@@ -132,7 +214,11 @@ interface StoreContextValue {
   ordersLoading: boolean;
   refreshCustomerOrders: () => Promise<void>;
   placeCodOrder: (input: PlaceOrderInput) => Promise<Order>;
-  requestCustomerOrderAction: (order: Order, nextStatus: 'Cancelled' | 'Return Requested', note: string) => Promise<void>;
+  requestCustomerOrderAction: (
+    order: Order,
+    nextStatus: 'Cancelled' | 'Return Requested',
+    note: string
+  ) => Promise<void>;
 
   // Modals & Toasts
   quickViewProduct: Product | null;
@@ -151,8 +237,8 @@ interface StoreContextValue {
   adminSubscriberCount: number;
   adminDataLoading: boolean;
   loadAdminDashboardData: () => Promise<void>;
-  syncBaselineCatalogToFirestore: () => Promise<void>;
-  upsertProduct: (product: Product) => Promise<void>;
+  syncBaselineCatalogToServer: () => Promise<void>;
+  upsertProduct: (product: Product) => Promise<boolean>;
   deleteProduct: (productId: string) => Promise<void>;
   upsertBrand: (brand: Brand) => Promise<void>;
   deleteBrand: (brandId: string) => Promise<void>;
@@ -166,19 +252,27 @@ interface StoreContextValue {
   upsertCoupon: (coupon: Coupon) => Promise<void>;
   deleteCoupon: (code: string) => Promise<void>;
   saveSiteContent: (content: SiteContentConfig) => Promise<void>;
-  resolveContactMessage: (messageId: string, status: 'new' | 'resolved') => Promise<void>;
+  resolveContactMessage: (
+    messageId: string,
+    status: 'new' | 'resolved'
+  ) => Promise<void>;
 }
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile>(() =>
+    loadProfile()
+  );
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => Boolean(getAdminToken()));
 
-  const [firestoreBrands, setFirestoreBrands] = useState<Record<string, Brand>>({});
-  const [firestoreProducts, setFirestoreProducts] = useState<Record<string, Product>>({});
+  const [serverBrands, setServerBrands] = useState<Record<string, Brand>>({});
+  const [serverProducts, setServerProducts] = useState<
+    Record<string, Partial<Product>>
+  >({});
+  const [serverDeletedBrandIds, setServerDeletedBrandIds] = useState<string[]>([]);
+  const [serverDeletedProductIds, setServerDeletedProductIds] = useState<string[]>([]);
+  const [serverCoupons, setServerCoupons] = useState<Record<string, Coupon>>({});
   const [siteContent, setSiteContent] = useState<SiteContentConfig>(DEFAULT_SITE_CONTENT);
   const [catalogLoading, setCatalogLoading] = useState(true);
 
@@ -234,9 +328,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [adminSubscriberCount, setAdminSubscriberCount] = useState(0);
   const [adminDataLoading, setAdminDataLoading] = useState(false);
 
-  const showToast = useCallback((message: string, tone: 'success' | 'error' | 'info' = 'info') => {
-    setToast({ id: Date.now(), message, tone });
-  }, []);
+  const showToast = useCallback(
+    (message: string, tone: 'success' | 'error' | 'info' = 'info') => {
+      setToast({ id: Date.now(), message, tone });
+    },
+    []
+  );
+
+  const handleAdminError = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAdminToken();
+        setIsAdmin(false);
+        showToast('Admin session expired. Please log in again.', 'error');
+        return;
+      }
+      showToast(
+        err instanceof Error ? err.message : 'Admin request failed.',
+        'error'
+      );
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -265,224 +378,78 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [appliedCoupon]);
 
-  const refreshCatalog = useCallback(async (adminFlag = false) => {
+  const user = useMemo<StoreUser | null>(() => {
+    if (!customerProfile.fullName && !customerProfile.email) return null;
+    return {
+      uid: customerProfile.uid || 'guest',
+      displayName: customerProfile.fullName || 'Guest',
+      email: customerProfile.email || '',
+    };
+  }, [customerProfile]);
+
+  const refreshCatalog = useCallback(async () => {
     setCatalogLoading(true);
     try {
-      const brandsQ = adminFlag
-        ? query(collection(db, 'brands'), limit(100))
-        : query(collection(db, 'brands'), where('active', '==', true), limit(100));
-      const productsQ = adminFlag
-        ? query(collection(db, 'products'), limit(150))
-        : query(collection(db, 'products'), where('published', '==', true), limit(150));
-
-      const [brandSnap, productSnap, siteSnap] = await Promise.all([
-        getDocs(brandsQ).catch(() => null),
-        getDocs(productsQ).catch(() => null),
-        getDoc(doc(db, 'siteContent', 'main')).catch(() => null),
-      ]);
-
-      if (brandSnap && !brandSnap.empty) {
-        const map: Record<string, Brand> = {};
-        brandSnap.docs.forEach((d) => {
-          map[d.id] = d.data() as Brand;
-        });
-        setFirestoreBrands(map);
-      }
-
-      if (productSnap && !productSnap.empty) {
-        const map: Record<string, Product> = {};
-        productSnap.docs.forEach((d) => {
-          map[d.id] = d.data() as Product;
-        });
-        setFirestoreProducts(map);
-      }
-
-      if (siteSnap && siteSnap.exists()) {
-        const data = siteSnap.data() as Partial<SiteContentConfig>;
+      const data = await apiRequest<CatalogResponse>('/catalog');
+      setServerBrands(data.brands || {});
+      setServerProducts(data.products || {});
+      setServerDeletedBrandIds(data.deletedBrandIds || []);
+      setServerDeletedProductIds(data.deletedProductIds || []);
+      setServerCoupons(data.coupons || {});
+      if (data.siteContent) {
+        const incoming = data.siteContent as Partial<SiteContentConfig>;
         setSiteContent((prev) => ({
           ...prev,
-          ...data,
-          emirateRates: data.emirateRates
-            ? { ...prev.emirateRates, ...data.emirateRates }
+          ...incoming,
+          id: 'main',
+          emirateRates: incoming.emirateRates
+            ? { ...prev.emirateRates, ...incoming.emirateRates }
             : prev.emirateRates,
         }));
       }
+    } catch (err) {
+      console.warn('Catalog load failed, using built-in catalog:', err);
     } finally {
       setCatalogLoading(false);
     }
   }, []);
 
-  // Boot connection test + initial public catalog load
-  useEffect(() => {
-    testConnection();
-    refreshCatalog(false);
-  }, [refreshCatalog]);
-
-  // Check redirect result on mount
-  useEffect(() => {
-    checkRedirectResult()
-      .then((result) => {
-        if (result?.user) {
-          showToast('Signed in successfully', 'success');
-        }
-      })
-      .catch((err) => {
-        console.warn('Redirect result error:', err);
-      });
-  }, [showToast]);
-
-  // Auth listener & profile/wishlist sync
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
-      if (!firebaseUser) {
-        setIsAdmin(false);
-        setCustomerProfile(null);
-        setCustomerOrders([]);
-        try {
-          const guestRaw = localStorage.getItem(GUEST_WISHLIST_KEY);
-          setWishlistIds(guestRaw ? JSON.parse(guestRaw) : []);
-        } catch {
-          setWishlistIds([]);
-        }
-        setAuthReady(true);
-        return;
-      }
-
-      try {
-        // Determine admin access strictly
-        let adminVerified = false;
-        if (
-          firebaseUser.emailVerified &&
-          firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
-        ) {
-          adminVerified = true;
-        } else if (firebaseUser.emailVerified) {
-          try {
-            const adminDoc = await getDoc(doc(db, 'admins', firebaseUser.uid));
-            if (adminDoc.exists()) adminVerified = true;
-          } catch {
-            adminVerified = false;
-          }
-        }
-        setIsAdmin(adminVerified);
-        if (adminVerified) {
-          refreshCatalog(true);
-        }
-
-        // Sync or bootstrap user profile
-        try {
-          const userRef = doc(db, 'users', firebaseUser.uid);
-          const snap = await getDoc(userRef);
-          if (snap.exists()) {
-            setCustomerProfile(snap.data() as CustomerProfile);
-          } else {
-            const newProfile: CustomerProfile = {
-              uid: firebaseUser.uid,
-              fullName: firebaseUser.displayName || 'IMPRESSION Guest',
-              email: firebaseUser.email || '',
-              phone: '',
-              savedAddresses: [],
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            };
-            await setDoc(userRef, newProfile);
-            setCustomerProfile({
-              ...newProfile,
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            });
-          }
-        } catch (err) {
-          console.error('Profile sync error:', err);
-          setCustomerProfile({
-            uid: firebaseUser.uid,
-            fullName: firebaseUser.displayName || 'IMPRESSION Guest',
-            email: firebaseUser.email || '',
-            phone: '',
-            savedAddresses: [],
-          });
-        }
-
-        // Sync wishlist & merge guest wishlist
-        try {
-          const wlCol = collection(db, 'users', firebaseUser.uid, 'wishlist');
-          const wlSnap = await getDocs(query(wlCol, limit(100)));
-          const cloudIds = wlSnap.docs.map((d) => d.id);
-
-          let guestIds: string[] = [];
-          try {
-            const raw = localStorage.getItem(GUEST_WISHLIST_KEY);
-            guestIds = raw ? JSON.parse(raw) : [];
-          } catch {
-            guestIds = [];
-          }
-
-          const missingFromCloud = guestIds.filter((id) => !cloudIds.includes(id));
-          if (missingFromCloud.length > 0) {
-            const batch = writeBatch(db);
-            missingFromCloud.slice(0, 20).forEach((pid) => {
-              batch.set(doc(db, 'users', firebaseUser.uid, 'wishlist', pid), {
-                productId: pid,
-                userId: firebaseUser.uid,
-                addedAt: serverTimestamp(),
-              });
-            });
-            await batch.commit();
-            localStorage.removeItem(GUEST_WISHLIST_KEY);
-          }
-          setWishlistIds(Array.from(new Set([...cloudIds, ...missingFromCloud])));
-        } catch (err) {
-          console.error('Wishlist sync error:', err);
-        }
-      } finally {
-        setAuthReady(true);
-      }
-    });
-
-    return () => unsub();
-  }, [refreshCatalog]);
-
   const refreshCustomerOrders = useCallback(async () => {
-    if (!user) {
+    const refs = loadOrderRefs();
+    if (refs.length === 0) {
       setCustomerOrders([]);
       return;
     }
     setOrdersLoading(true);
     try {
-      const q = query(
-        collection(db, 'orders'),
-        where('userId', '==', user.uid),
-        limit(50)
-      );
-      const snap = await getDocs(q);
-      const list = snap.docs.map((d) => d.data() as Order);
-      list.sort((a, b) => {
-        const aTime = (a.createdAt as { seconds?: number })?.seconds || 0;
-        const bTime = (b.createdAt as { seconds?: number })?.seconds || 0;
-        return bTime - aTime;
+      const res = await apiRequest<{ orders: Order[] }>('/orders/mine', {
+        method: 'POST',
+        body: { refs },
       });
-      setCustomerOrders(list);
+      setCustomerOrders(res.orders || []);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'orders');
+      console.warn('Could not load customer orders:', err);
     } finally {
       setOrdersLoading(false);
     }
-  }, [user]);
+  }, []);
 
   useEffect(() => {
-    if (authReady && user) {
-      refreshCustomerOrders();
-    }
-  }, [authReady, user, refreshCustomerOrders]);
+    refreshCatalog();
+    refreshCustomerOrders();
+  }, [refreshCatalog, refreshCustomerOrders]);
 
-  // Merge baseline catalog with Firestore overrides
+  // Merge baseline catalog with server overrides
   const allBrandsAdmin = useMemo(() => {
     const merged = new Map<string, Brand>();
     INITIAL_BRANDS.forEach((b) => merged.set(b.id, b));
-    Object.values(firestoreBrands).forEach((b) => merged.set(b.id, b));
+    Object.entries(serverBrands).forEach(([id, override]) => {
+      const base = merged.get(id);
+      merged.set(id, { ...(base as Brand), ...override, id });
+    });
+    serverDeletedBrandIds.forEach((id) => merged.delete(id));
     return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [firestoreBrands]);
+  }, [serverBrands, serverDeletedBrandIds]);
 
   const brands = useMemo(
     () => allBrandsAdmin.filter((b) => b.active !== false),
@@ -492,9 +459,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const allProductsAdmin = useMemo(() => {
     const merged = new Map<string, Product>();
     INITIAL_PRODUCTS.forEach((p) => merged.set(p.id, p));
-    Object.values(firestoreProducts).forEach((p) => merged.set(p.id, p));
+    Object.entries(serverProducts).forEach(([id, override]) => {
+      const base = merged.get(id);
+      merged.set(id, { ...(base as Product), ...override, id });
+    });
+    serverDeletedProductIds.forEach((id) => merged.delete(id));
     return Array.from(merged.values());
-  }, [firestoreProducts]);
+  }, [serverProducts, serverDeletedProductIds]);
 
   const products = useMemo(() => {
     const activeBrandIds = new Set(brands.map((b) => b.id));
@@ -503,96 +474,89 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
   }, [allProductsAdmin, brands]);
 
-  const signInWithGoogle = useCallback(async () => {
-    try {
-      await signInWithGooglePopup();
-      showToast('Signed in successfully', 'success');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
-        return;
-      }
-      try {
-        await signInWithGoogleRedirect();
-      } catch (redirectErr) {
-        const redirMsg = redirectErr instanceof Error ? redirectErr.message : 'Sign-in failed';
-        showToast(`Could not complete Google Sign-In: ${redirMsg}`, 'error');
-      }
-    }
-  }, [showToast]);
+  // Admin auth
+  const adminLogin = useCallback(
+    async (username: string, password: string) => {
+      const res = await apiRequest<{ token: string }>('/admin/login', {
+        method: 'POST',
+        body: { username, password },
+      });
+      setAdminToken(res.token);
+      setIsAdmin(true);
+      showToast('Admin logged in successfully', 'success');
+    },
+    [showToast]
+  );
 
-  const signOut = useCallback(async () => {
-    await signOutUser();
-    showToast('You have signed out', 'info');
+  const adminLogout = useCallback(() => {
+    clearAdminToken();
+    setIsAdmin(false);
+    setAdminOrders([]);
+    setAdminCustomers([]);
+    setAdminMessages([]);
+    setAdminSubscriberCount(0);
+    showToast('Admin logged out', 'info');
   }, [showToast]);
 
   const updateCustomerProfile = useCallback(
-    async (data: { fullName: string; phone: string }) => {
-      if (!user) throw new Error('Authentication required');
+    async (data: { fullName: string; email?: string; phone: string }) => {
       const fullName = data.fullName.trim().slice(0, 100);
+      const email = (data.email ?? '').trim().toLowerCase().slice(0, 160);
       const phone = data.phone.trim().slice(0, 24);
-      if (fullName.length < 2) throw new Error('Full name must be at least 2 characters.');
-      const userRef = doc(db, 'users', user.uid);
-      try {
-        await updateDoc(userRef, {
-          fullName,
-          phone,
-          updatedAt: serverTimestamp(),
-        });
-        setCustomerProfile((prev) =>
-          prev ? { ...prev, fullName, phone } : prev
-        );
-        showToast('Profile details updated', 'success');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+      if (fullName.length < 2) {
+        throw new Error('Full name must be at least 2 characters.');
       }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('Please enter a valid email address.');
+      }
+      const next: CustomerProfile = {
+        ...customerProfile,
+        fullName,
+        email,
+        phone,
+        updatedAt: new Date().toISOString(),
+      };
+      setCustomerProfile(next);
+      persistProfile(next);
+      showToast('Profile details updated', 'success');
     },
-    [user, showToast]
+    [customerProfile, showToast]
   );
 
   const saveCustomerAddress = useCallback(
     async (address: SavedAddress) => {
-      if (!user || !customerProfile) throw new Error('Authentication required');
       const current = customerProfile.savedAddresses || [];
       const filtered = current.filter((a) => a.id !== address.id);
       const updated = address.isDefault
         ? [address, ...filtered.map((a) => ({ ...a, isDefault: false }))].slice(0, 10)
         : [...filtered, address].slice(0, 10);
-
-      try {
-        await updateDoc(doc(db, 'users', user.uid), {
-          savedAddresses: updated,
-          updatedAt: serverTimestamp(),
-        });
-        setCustomerProfile((prev) =>
-          prev ? { ...prev, savedAddresses: updated } : prev
-        );
-        showToast('Delivery address saved', 'success');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
-      }
+      const next: CustomerProfile = {
+        ...customerProfile,
+        savedAddresses: updated,
+        updatedAt: new Date().toISOString(),
+      };
+      setCustomerProfile(next);
+      persistProfile(next);
+      showToast('Delivery address saved', 'success');
     },
-    [user, customerProfile, showToast]
+    [customerProfile, showToast]
   );
 
   const removeCustomerAddress = useCallback(
     async (addressId: string) => {
-      if (!user || !customerProfile) return;
-      const updated = (customerProfile.savedAddresses || []).filter((a) => a.id !== addressId);
-      try {
-        await updateDoc(doc(db, 'users', user.uid), {
-          savedAddresses: updated,
-          updatedAt: serverTimestamp(),
-        });
-        setCustomerProfile((prev) =>
-          prev ? { ...prev, savedAddresses: updated } : prev
-        );
-        showToast('Address removed', 'info');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
-      }
+      const updated = (customerProfile.savedAddresses || []).filter(
+        (a) => a.id !== addressId
+      );
+      const next: CustomerProfile = {
+        ...customerProfile,
+        savedAddresses: updated,
+        updatedAt: new Date().toISOString(),
+      };
+      setCustomerProfile(next);
+      persistProfile(next);
+      showToast('Address removed', 'info');
     },
-    [user, customerProfile, showToast]
+    [customerProfile, showToast]
   );
 
   // Cart Operations
@@ -718,19 +682,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: 'Enter a valid promo code.' };
       }
 
-      let found: Coupon | null = null;
-      try {
-        const snap = await getDoc(doc(db, 'coupons', code));
-        if (snap.exists()) {
-          found = snap.data() as Coupon;
-        }
-      } catch {
-        // fallback check below
-      }
-
-      if (!found) {
-        found = INITIAL_COUPONS.find((c) => c.code === code) || null;
-      }
+      const found: Coupon | null =
+        serverCoupons[code] ||
+        INITIAL_COUPONS.find((c) => c.code === code) ||
+        null;
 
       if (!found) {
         return { ok: false, message: 'Promo code not found.' };
@@ -755,7 +710,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       showToast(`Code ${found.code} applied`, 'success');
       return { ok: true, message: `Promo code ${found.code} applied.` };
     },
-    [cartSubtotal, showToast]
+    [cartSubtotal, serverCoupons, showToast]
   );
 
   const removeCoupon = useCallback(() => {
@@ -779,7 +734,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [siteContent]
   );
 
-  // Wishlist Operations
+  // Wishlist Operations (stored on this device)
   const isWishlisted = useCallback(
     (productId: string) => wishlistIds.includes(productId),
     [wishlistIds]
@@ -791,44 +746,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const next = currentlyIn
         ? wishlistIds.filter((id) => id !== productId)
         : [...wishlistIds, productId];
-
       setWishlistIds(next);
-
-      if (!user) {
-        try {
-          localStorage.setItem(GUEST_WISHLIST_KEY, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        showToast(
-          currentlyIn ? 'Removed from wishlist' : 'Saved to wishlist',
-          'info'
-        );
-        return;
-      }
-
-      const wlRef = doc(db, 'users', user.uid, 'wishlist', productId);
       try {
-        if (currentlyIn) {
-          await deleteDoc(wlRef);
-          showToast('Removed from wishlist', 'info');
-        } else {
-          await setDoc(wlRef, {
-            productId,
-            userId: user.uid,
-            addedAt: serverTimestamp(),
-          });
-          showToast('Saved to wishlist', 'success');
-        }
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          currentlyIn ? OperationType.DELETE : OperationType.CREATE,
-          `users/${user.uid}/wishlist/${productId}`
-        );
+        localStorage.setItem(GUEST_WISHLIST_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
       }
+      showToast(
+        currentlyIn ? 'Removed from wishlist' : 'Saved to wishlist',
+        currentlyIn ? 'info' : 'success'
+      );
     },
-    [wishlistIds, user, showToast]
+    [wishlistIds, showToast]
   );
 
   const recordProductView = useCallback((productId: string) => {
@@ -851,33 +780,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setSizeGuideBrandId(null);
   }, []);
 
-  // Place Order with server-validated rules + atomic tracking hash + real inventory update
+  // Guest Checkout — re-verify catalog prices/stock and submit order to server
   const placeCodOrder = useCallback(
     async (input: PlaceOrderInput): Promise<Order> => {
-      if (!user) {
-        throw new Error('Please sign in with Google before placing your order.');
-      }
       if (cart.length === 0) {
         throw new Error('Your shopping bag is empty.');
       }
 
-      // Re-verify live catalog prices & stock before submitting
       const verifiedItems: OrderItem[] = [];
-      let verifiedSubtotal = 0;
+      const qtyByProduct = new Map<string, number>();
 
       for (const item of cart) {
         const liveProduct = products.find((p) => p.id === item.productId);
         if (!liveProduct || !liveProduct.published) {
           throw new Error(`${item.title} is no longer available.`);
         }
-        if (liveProduct.stock < item.quantity) {
-          throw new Error(
-            `Insufficient stock for ${liveProduct.title}. Only ${liveProduct.stock} remaining.`
-          );
+        if (liveProduct.stock <= 0) {
+          throw new Error(`${liveProduct.title} is currently out of stock.`);
         }
+        qtyByProduct.set(
+          liveProduct.id,
+          (qtyByProduct.get(liveProduct.id) || 0) + item.quantity
+        );
         const unitPriceAed = liveProduct.priceAed;
-        const lineTotalAed = unitPriceAed * item.quantity;
-        verifiedSubtotal += lineTotalAed;
         verifiedItems.push({
           productId: liveProduct.id,
           sku: liveProduct.sku,
@@ -888,15 +813,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           pieceType: liveProduct.pieceType,
           quantity: item.quantity,
           unitPriceAed,
-          lineTotalAed,
+          lineTotalAed: unitPriceAed * item.quantity,
           image: liveProduct.images[0] || item.image,
         });
       }
 
+      for (const [productId, totalQty] of qtyByProduct) {
+        const liveProduct = products.find((p) => p.id === productId);
+        if (!liveProduct) {
+          throw new Error('One of the items in your bag is no longer available.');
+        }
+        if (liveProduct.stock < totalQty) {
+          throw new Error(
+            `Insufficient stock for ${liveProduct.title}. Only ${liveProduct.stock} remaining.`
+          );
+        }
+      }
+
+      const verifiedSubtotal = verifiedItems.reduce(
+        (acc, it) => acc + it.lineTotalAed,
+        0
+      );
+
       // Re-compute coupon discount cleanly
       let verifiedDiscount = 0;
       let appliedCode = '';
-      if (appliedCoupon && appliedCoupon.active && verifiedSubtotal >= appliedCoupon.minOrderAed) {
+      if (
+        appliedCoupon &&
+        appliedCoupon.active &&
+        verifiedSubtotal >= appliedCoupon.minOrderAed
+      ) {
         appliedCode = appliedCoupon.code;
         verifiedDiscount =
           appliedCoupon.discountType === 'percentage'
@@ -912,207 +858,148 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       );
       const totalAed = discountedSubtotal + deliveryFeeAed;
 
-      const randomSuffix = Math.random().toString(36).substring(2, 7).toUpperCase();
-      const dateCode = new Date().toISOString().slice(2, 10).replace(/-/g, '');
-      const orderNumber = `IMP-${dateCode}-${randomSuffix}`;
-      const orderId = orderNumber.toLowerCase();
-      const trackingHash = await computeTrackingHash(orderNumber, input.email);
-      const nowIso = new Date().toISOString();
-
-      const initialEvent: OrderStatusEvent = {
-        status: 'Order Placed',
-        timestamp: nowIso,
-        note: `Order received for ${input.emirate} (${input.deliveryMethod}). Cash on Delivery AED ${totalAed}.`,
-      };
-
-      const orderDocData: Order = {
-        id: orderId,
-        orderNumber,
-        userId: user.uid,
-        customerName: input.customerName.trim().slice(0, 100),
-        email: input.email.trim().toLowerCase().slice(0, 160),
-        phone: input.phone.trim().slice(0, 24),
-        emirate: input.emirate,
-        area: input.area.trim().slice(0, 120),
-        building: input.building.trim().slice(0, 120),
-        street: input.street.trim().slice(0, 120),
-        apartment: (input.apartment || '').trim().slice(0, 60),
-        addressNotes: (input.addressNotes || '').trim().slice(0, 300),
-        deliveryInstructions: (input.deliveryInstructions || '').trim().slice(0, 300),
-        deliveryMethod: input.deliveryMethod,
-        deliveryFeeAed,
-        paymentMethod: 'Cash on Delivery (COD)',
-        couponCode: appliedCode,
-        couponDiscountAed: verifiedDiscount,
-        subtotalAed: verifiedSubtotal,
-        totalAed,
-        items: verifiedItems,
-        status: 'Order Placed',
-        statusHistory: [initialEvent],
-        courierName: '',
-        courierTrackingNumber: '',
-        trackingHash,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-
       const emirateRate = siteContent.emirateRates[input.emirate];
       const estimatedDelivery =
         input.deliveryMethod === 'Express UAE Delivery'
           ? emirateRate?.estimatedExpress || 'Next business day'
           : emirateRate?.estimatedStandard || '1-3 business days';
 
-      const trackingDocData = {
-        orderNumber,
-        userId: user.uid,
-        status: 'Order Placed' as OrderStatus,
-        statusHistory: [initialEvent],
-        itemsSummary: verifiedItems.map((it) => ({
-          title: it.title,
-          brandName: it.brandName,
-          quantity: it.quantity,
-          selectedVariant: it.selectedVariant,
-          lineTotalAed: it.lineTotalAed,
-        })),
-        totalAed,
-        paymentMethod: 'Cash on Delivery (COD)',
-        emirate: input.emirate,
-        estimatedDelivery,
-        courierName: '',
-        courierTrackingNumber: '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'orders', orderId), orderDocData);
-      batch.set(doc(db, 'orderTracking', trackingHash), trackingDocData);
-
-      // Update live inventory in Firestore for synced products
-      for (const item of verifiedItems) {
-        if (firestoreProducts[item.productId]) {
-          const prod = firestoreProducts[item.productId];
-          const nextStock = Math.max(0, prod.stock - item.quantity);
-          const nextSales = (prod.salesCount || 0) + (prod.stock - nextStock);
-          batch.update(doc(db, 'products', item.productId), {
+      const stockUpdates = Array.from(qtyByProduct.entries()).map(
+        ([productId, totalQty]) => {
+          const lp = products.find((p) => p.id === productId);
+          const currentStock = lp ? lp.stock : 0;
+          const nextStock = Math.max(0, currentStock - totalQty);
+          return {
+            productId,
             stock: nextStock,
-            salesCount: nextSales,
-            updatedAt: serverTimestamp(),
-          });
+            salesCount: (lp?.salesCount || 0) + totalQty,
+          };
         }
-      }
+      );
 
-      // Increment coupon usage in Firestore if present in cloud
-      if (appliedCode) {
-        try {
-          const couponSnap = await getDoc(doc(db, 'coupons', appliedCode));
-          if (couponSnap.exists()) {
-            const cData = couponSnap.data() as Coupon;
-            if (cData.usedCount < cData.usageLimit) {
-              batch.update(doc(db, 'coupons', appliedCode), {
-                usedCount: cData.usedCount + 1,
-                updatedAt: serverTimestamp(),
-              });
-            }
-          }
-        } catch {
-          // ignore if baseline-only coupon
-        }
-      }
+      const res = await apiRequest<{ order: Order }>('/orders', {
+        method: 'POST',
+        body: {
+          customerName: input.customerName.trim().slice(0, 100),
+          email: input.email.trim().toLowerCase().slice(0, 160),
+          phone: input.phone.trim().slice(0, 24),
+          emirate: input.emirate,
+          area: input.area.trim().slice(0, 120),
+          building: input.building.trim().slice(0, 120),
+          street: input.street.trim().slice(0, 120),
+          apartment: (input.apartment || '').trim().slice(0, 60),
+          addressNotes: (input.addressNotes || '').trim().slice(0, 300),
+          deliveryInstructions: (input.deliveryInstructions || '')
+            .trim()
+            .slice(0, 300),
+          deliveryMethod: input.deliveryMethod,
+          deliveryFeeAed,
+          couponCode: appliedCode,
+          couponDiscountAed: verifiedDiscount,
+          subtotalAed: verifiedSubtotal,
+          totalAed,
+          items: verifiedItems,
+          estimatedDelivery,
+          stockUpdates,
+        },
+      });
+      const created = res.order;
 
-      try {
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
-      }
-
-      // Reflect inventory deduction locally immediately for baseline products too
-      setFirestoreProducts((prev) => {
+      // Reflect inventory deduction locally immediately
+      setServerProducts((prev) => {
         const next = { ...prev };
-        verifiedItems.forEach((it) => {
-          const base = next[it.productId] || INITIAL_PRODUCTS.find((p) => p.id === it.productId);
+        stockUpdates.forEach((su) => {
+          const base =
+            next[su.productId] ||
+            INITIAL_PRODUCTS.find((p) => p.id === su.productId);
           if (base) {
-            next[it.productId] = {
-              ...base,
-              stock: Math.max(0, base.stock - it.quantity),
-              salesCount: (base.salesCount || 0) + it.quantity,
+            next[su.productId] = {
+              ...(base as Product),
+              ...(next[su.productId] || {}),
+              id: su.productId,
+              stock: su.stock,
+              salesCount: su.salesCount,
             };
           }
         });
         return next;
       });
 
-      if (input.saveAddressToProfile && customerProfile) {
-        await saveCustomerAddress({
+      // Remember order on this device so "My Orders" and tracking find it
+      addOrderRef({ orderNumber: created.orderNumber, email: created.email });
+
+      // Update local guest profile (+ optionally save address)
+      let nextProfile: CustomerProfile = {
+        ...customerProfile,
+        fullName: created.customerName,
+        email: created.email,
+        phone: created.phone,
+        updatedAt: new Date().toISOString(),
+      };
+      if (input.saveAddressToProfile) {
+        const currentAddresses = customerProfile.savedAddresses || [];
+        const newAddress: SavedAddress = {
           id: `addr-${Date.now()}`,
-          label: `${input.emirate} — ${input.area}`,
-          fullName: input.customerName.trim(),
-          phone: input.phone.trim(),
+          label: `${input.emirate} — ${input.area.trim()}`,
+          fullName: created.customerName,
+          phone: created.phone,
           emirate: input.emirate,
           area: input.area.trim(),
           building: input.building.trim(),
           street: input.street.trim(),
           apartment: input.apartment?.trim(),
           addressNotes: input.addressNotes?.trim(),
-          isDefault: (customerProfile.savedAddresses || []).length === 0,
-        });
+          isDefault: currentAddresses.length === 0,
+        };
+        const filtered = currentAddresses.filter((a) => a.id !== newAddress.id);
+        nextProfile = {
+          ...nextProfile,
+          savedAddresses: newAddress.isDefault
+            ? [newAddress, ...filtered.map((a) => ({ ...a, isDefault: false }))].slice(0, 10)
+            : [...filtered, newAddress].slice(0, 10),
+        };
       }
+      setCustomerProfile(nextProfile);
+      persistProfile(nextProfile);
 
       clearCart();
       await refreshCustomerOrders();
 
-      return {
-        ...orderDocData,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
+      return created;
     },
     [
-      user,
       cart,
       products,
       appliedCoupon,
       calculateDeliveryFee,
       siteContent,
-      firestoreProducts,
       customerProfile,
-      saveCustomerAddress,
       clearCart,
       refreshCustomerOrders,
     ]
   );
 
   const requestCustomerOrderAction = useCallback(
-    async (order: Order, nextStatus: 'Cancelled' | 'Return Requested', note: string) => {
-      if (!user) throw new Error('Authentication required');
-      const nextHistory: OrderStatusEvent[] = [
-        ...order.statusHistory,
-        {
-          status: nextStatus,
-          timestamp: new Date().toISOString(),
-          note,
-        },
-      ];
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'orders', order.id), {
-        status: nextStatus,
-        statusHistory: nextHistory,
-        updatedAt: serverTimestamp(),
-      });
-      batch.update(doc(db, 'orderTracking', order.trackingHash), {
-        status: nextStatus,
-        statusHistory: nextHistory,
-        updatedAt: serverTimestamp(),
-      });
+    async (
+      order: Order,
+      nextStatus: 'Cancelled' | 'Return Requested',
+      note: string
+    ) => {
       try {
-        await batch.commit();
+        await apiRequest(`/orders/${encodeURIComponent(order.id)}/action`, {
+          method: 'POST',
+          body: { email: order.email, status: nextStatus, note },
+        });
         await refreshCustomerOrders();
         showToast(`Order ${order.orderNumber} updated to ${nextStatus}`, 'info');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+        showToast(
+          err instanceof Error ? err.message : 'Could not update order.',
+          'error'
+        );
       }
     },
-    [user, refreshCustomerOrders, showToast]
+    [refreshCustomerOrders, showToast]
   );
 
   // Admin Operations
@@ -1120,149 +1007,142 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) return;
     setAdminDataLoading(true);
     try {
-      const [ordersSnap, usersSnap, couponsSnap, msgsSnap, subsSnap] = await Promise.all([
-        getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))).catch(
-          () => getDocs(query(collection(db, 'orders'), limit(100)))
-        ),
-        getDocs(query(collection(db, 'users'), limit(100))),
-        getDocs(query(collection(db, 'coupons'), limit(50))),
-        getDocs(query(collection(db, 'contactMessages'), limit(50))),
-        getDocs(query(collection(db, 'newsletterSubscribers'), limit(200))),
-      ]);
-
-      const fetchedOrders = ordersSnap.docs.map((d) => d.data() as Order);
-      fetchedOrders.sort((a, b) => {
-        const aTime = (a.createdAt as { seconds?: number })?.seconds || 0;
-        const bTime = (b.createdAt as { seconds?: number })?.seconds || 0;
-        return bTime - aTime;
+      const data = await apiRequest<AdminDashboardResponse>('/admin/dashboard', {
+        admin: true,
       });
-      setAdminOrders(fetchedOrders);
-      setAdminCustomers(usersSnap.docs.map((d) => d.data() as CustomerProfile));
+      setAdminOrders(data.orders || []);
+      setAdminCustomers(data.customers || []);
 
       const couponMap = new Map<string, Coupon>();
       INITIAL_COUPONS.forEach((c) => couponMap.set(c.code, c));
-      couponsSnap.docs.forEach((d) => couponMap.set(d.id, d.data() as Coupon));
+      Object.entries(data.coupons || {}).forEach(([code, c]) =>
+        couponMap.set(code, { ...c, code })
+      );
       setAdminCoupons(Array.from(couponMap.values()));
 
-      setAdminMessages(
-        msgsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as ContactMessage) }))
-      );
-      setAdminSubscriberCount(subsSnap.size);
+      setAdminMessages(data.messages || []);
+      setAdminSubscriberCount(data.subscriberCount || 0);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'admin-dashboard');
+      handleAdminError(err);
     } finally {
       setAdminDataLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, handleAdminError]);
 
-  const syncBaselineCatalogToFirestore = useCallback(async () => {
+  const syncBaselineCatalogToServer = useCallback(async () => {
     if (!isAdmin) throw new Error('Admin privileges required');
-    const batch1 = writeBatch(db);
-    INITIAL_BRANDS.forEach((b) => {
-      batch1.set(doc(db, 'brands', b.id), {
-        ...b,
-        updatedAt: serverTimestamp(),
+    try {
+      await apiRequest('/admin/sync-catalog', {
+        method: 'POST',
+        admin: true,
+        body: {
+          brands: INITIAL_BRANDS,
+          products: INITIAL_PRODUCTS,
+          coupons: INITIAL_COUPONS,
+          siteContent,
+        },
       });
-    });
-    INITIAL_COUPONS.forEach((c) => {
-      batch1.set(doc(db, 'coupons', c.code), {
-        ...c,
-        updatedAt: serverTimestamp(),
-      });
-    });
-    batch1.set(doc(db, 'siteContent', 'main'), {
-      ...siteContent,
-      updatedAt: serverTimestamp(),
-    });
-    await batch1.commit();
-
-    // Batch products cleanly
-    const batch2 = writeBatch(db);
-    INITIAL_PRODUCTS.forEach((p) => {
-      batch2.set(doc(db, 'products', p.id), {
-        ...p,
-        updatedAt: serverTimestamp(),
-      });
-    });
-    await batch2.commit();
-    await refreshCatalog(true);
-    showToast('Catalog, brands, and coupons synced to Cloud Firestore', 'success');
-  }, [isAdmin, siteContent, refreshCatalog, showToast]);
+      await refreshCatalog();
+      showToast('Catalog, brands, and coupons synced to the server', 'success');
+    } catch (err) {
+      handleAdminError(err);
+    }
+  }, [isAdmin, siteContent, refreshCatalog, showToast, handleAdminError]);
 
   const upsertProduct = useCallback(
     async (product: Product) => {
       if (!isAdmin) throw new Error('Admin privileges required');
       const cleanId = product.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-      const payload = {
+      const payload: Product = {
         ...product,
         id: cleanId,
         salesCount: product.salesCount || 0,
-        updatedAt: serverTimestamp(),
       };
       try {
-        await setDoc(doc(db, 'products', cleanId), payload);
-        setFirestoreProducts((prev) => ({ ...prev, [cleanId]: product }));
+        await apiRequest(`/admin/products/${encodeURIComponent(cleanId)}`, {
+          method: 'PUT',
+          admin: true,
+          body: payload,
+        });
+        setServerProducts((prev) => ({ ...prev, [cleanId]: payload }));
+        setServerDeletedProductIds((prev) => prev.filter((id) => id !== cleanId));
         showToast(`Saved product: ${product.title}`, 'success');
+        return true;
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `products/${cleanId}`);
+        handleAdminError(err);
+        return false;
       }
     },
-    [isAdmin, showToast]
+    [isAdmin, showToast, handleAdminError]
   );
 
   const deleteProduct = useCallback(
     async (productId: string) => {
       if (!isAdmin) throw new Error('Admin privileges required');
       try {
-        await deleteDoc(doc(db, 'products', productId));
-        setFirestoreProducts((prev) => {
+        await apiRequest(`/admin/products/${encodeURIComponent(productId)}`, {
+          method: 'DELETE',
+          admin: true,
+        });
+        setServerProducts((prev) => {
           const next = { ...prev };
           delete next[productId];
           return next;
         });
-        showToast('Product deleted from Firestore', 'info');
+        setServerDeletedProductIds((prev) =>
+          prev.includes(productId) ? prev : [...prev, productId]
+        );
+        showToast('Product deleted', 'info');
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `products/${productId}`);
+        handleAdminError(err);
       }
     },
-    [isAdmin, showToast]
+    [isAdmin, showToast, handleAdminError]
   );
 
   const upsertBrand = useCallback(
     async (brand: Brand) => {
       if (!isAdmin) throw new Error('Admin privileges required');
       const cleanId = brand.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+      const payload: Brand = { ...brand, id: cleanId };
       try {
-        await setDoc(doc(db, 'brands', cleanId), {
-          ...brand,
-          id: cleanId,
-          updatedAt: serverTimestamp(),
+        await apiRequest(`/admin/brands/${encodeURIComponent(cleanId)}`, {
+          method: 'PUT',
+          admin: true,
+          body: payload,
         });
-        setFirestoreBrands((prev) => ({ ...prev, [cleanId]: brand }));
+        setServerBrands((prev) => ({ ...prev, [cleanId]: payload }));
+        setServerDeletedBrandIds((prev) => prev.filter((id) => id !== cleanId));
         showToast(`Saved brand: ${brand.name}`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `brands/${cleanId}`);
+        handleAdminError(err);
       }
     },
-    [isAdmin, showToast]
+    [isAdmin, showToast, handleAdminError]
   );
 
   const deleteBrand = useCallback(
     async (brandId: string) => {
       if (!isAdmin) throw new Error('Admin privileges required');
       try {
-        await deleteDoc(doc(db, 'brands', brandId));
-        setFirestoreBrands((prev) => {
+        await apiRequest(`/admin/brands/${encodeURIComponent(brandId)}`, {
+          method: 'DELETE',
+          admin: true,
+        });
+        setServerBrands((prev) => {
           const next = { ...prev };
           delete next[brandId];
           return next;
         });
-        showToast('Brand deleted from Firestore', 'info');
+        setServerDeletedBrandIds((prev) =>
+          prev.includes(brandId) ? prev : [...prev, brandId]
+        );
+        showToast('Brand deleted', 'info');
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `brands/${brandId}`);
+        handleAdminError(err);
       }
     },
-    [isAdmin, showToast]
+    [isAdmin, showToast, handleAdminError]
   );
 
   const adminUpdateOrderStatus = useCallback(
@@ -1274,133 +1154,131 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       courierTrackingNumber?: string
     ) => {
       if (!isAdmin) throw new Error('Admin privileges required');
-      const nextHistory: OrderStatusEvent[] = [
-        ...order.statusHistory,
-        {
-          status: newStatus,
-          timestamp: new Date().toISOString(),
-          note: note.trim() || `Status updated to ${newStatus}`,
-        },
-      ];
-
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'orders', order.id), {
-        status: newStatus,
-        statusHistory: nextHistory,
-        courierName: (courierName ?? order.courierName ?? '').slice(0, 80),
-        courierTrackingNumber: (courierTrackingNumber ?? order.courierTrackingNumber ?? '').slice(0, 80),
-        updatedAt: serverTimestamp(),
-      });
-      batch.update(doc(db, 'orderTracking', order.trackingHash), {
-        status: newStatus,
-        statusHistory: nextHistory,
-        courierName: (courierName ?? order.courierName ?? '').slice(0, 80),
-        courierTrackingNumber: (courierTrackingNumber ?? order.courierTrackingNumber ?? '').slice(0, 80),
-        updatedAt: serverTimestamp(),
-      });
-
-      // Restore inventory if cancelled or returned after prior deduction
-      if (
-        (newStatus === 'Cancelled' || newStatus === 'Returned') &&
-        order.status !== 'Cancelled' &&
-        order.status !== 'Returned'
-      ) {
-        for (const it of order.items) {
-          if (firestoreProducts[it.productId]) {
-            const p = firestoreProducts[it.productId];
-            batch.update(doc(db, 'products', it.productId), {
-              stock: p.stock + it.quantity,
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
-      }
-
       try {
-        await batch.commit();
+        await apiRequest(
+          `/admin/orders/${encodeURIComponent(order.id)}/status`,
+          {
+            method: 'PATCH',
+            admin: true,
+            body: {
+              status: newStatus,
+              note: note.trim() || `Status updated to ${newStatus}`,
+              courierName: (courierName ?? order.courierName ?? '').slice(0, 80),
+              courierTrackingNumber: (
+                courierTrackingNumber ??
+                order.courierTrackingNumber ??
+                ''
+              ).slice(0, 80),
+            },
+          }
+        );
         await loadAdminDashboardData();
+        await refreshCatalog();
         showToast(`Order ${order.orderNumber} updated to ${newStatus}`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
+        handleAdminError(err);
       }
     },
-    [isAdmin, firestoreProducts, loadAdminDashboardData, showToast]
+    [
+      isAdmin,
+      loadAdminDashboardData,
+      refreshCatalog,
+      showToast,
+      handleAdminError,
+    ]
   );
 
   const upsertCoupon = useCallback(
     async (coupon: Coupon) => {
       if (!isAdmin) throw new Error('Admin privileges required');
-      const code = coupon.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const code = coupon.code
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '');
+      const payload: Coupon = { ...coupon, code };
       try {
-        await setDoc(doc(db, 'coupons', code), {
-          ...coupon,
-          code,
-          updatedAt: serverTimestamp(),
+        await apiRequest(`/admin/coupons/${encodeURIComponent(code)}`, {
+          method: 'PUT',
+          admin: true,
+          body: payload,
         });
+        setServerCoupons((prev) => ({ ...prev, [code]: payload }));
         await loadAdminDashboardData();
         showToast(`Coupon ${code} saved`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `coupons/${code}`);
+        handleAdminError(err);
       }
     },
-    [isAdmin, loadAdminDashboardData, showToast]
+    [isAdmin, loadAdminDashboardData, showToast, handleAdminError]
   );
 
   const deleteCoupon = useCallback(
     async (code: string) => {
       if (!isAdmin) throw new Error('Admin privileges required');
       try {
-        await deleteDoc(doc(db, 'coupons', code));
+        await apiRequest(`/admin/coupons/${encodeURIComponent(code)}`, {
+          method: 'DELETE',
+          admin: true,
+        });
+        setServerCoupons((prev) => {
+          const next = { ...prev };
+          delete next[code];
+          return next;
+        });
         await loadAdminDashboardData();
         showToast(`Coupon ${code} removed`, 'info');
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `coupons/${code}`);
+        handleAdminError(err);
       }
     },
-    [isAdmin, loadAdminDashboardData, showToast]
+    [isAdmin, loadAdminDashboardData, showToast, handleAdminError]
   );
 
   const saveSiteContent = useCallback(
     async (content: SiteContentConfig) => {
       if (!isAdmin) throw new Error('Admin privileges required');
       try {
-        await setDoc(doc(db, 'siteContent', 'main'), {
-          ...content,
-          id: 'main',
-          updatedAt: serverTimestamp(),
+        await apiRequest('/admin/site-content', {
+          method: 'PUT',
+          admin: true,
+          body: content,
         });
         setSiteContent(content);
         showToast('Storefront content & UAE delivery rules updated', 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'siteContent/main');
+        handleAdminError(err);
       }
     },
-    [isAdmin, showToast]
+    [isAdmin, showToast, handleAdminError]
   );
 
   const resolveContactMessage = useCallback(
     async (messageId: string, status: 'new' | 'resolved') => {
       if (!isAdmin) throw new Error('Admin privileges required');
       try {
-        await updateDoc(doc(db, 'contactMessages', messageId), { status });
+        await apiRequest(`/admin/messages/${encodeURIComponent(messageId)}`, {
+          method: 'PATCH',
+          admin: true,
+          body: { status },
+        });
         setAdminMessages((prev) =>
           prev.map((m) => (m.id === messageId ? { ...m, status } : m))
         );
         showToast('Inquiry status updated', 'info');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `contactMessages/${messageId}`);
+        handleAdminError(err);
       }
     },
-    [isAdmin, showToast]
+    [isAdmin, showToast, handleAdminError]
   );
 
   const value: StoreContextValue = {
-    authReady,
+    authReady: true,
     user,
     isAdmin,
+    adminLogin,
+    adminLogout,
     customerProfile,
-    signInWithGoogle,
-    signOut,
     updateCustomerProfile,
     saveCustomerAddress,
     removeCustomerAddress,
@@ -1410,7 +1288,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     allProductsAdmin,
     siteContent,
     catalogLoading,
-    refreshCatalog: () => refreshCatalog(isAdmin),
+    refreshCatalog,
     cart,
     cartCount,
     cartSubtotal,
@@ -1449,7 +1327,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     adminSubscriberCount,
     adminDataLoading,
     loadAdminDashboardData,
-    syncBaselineCatalogToFirestore,
+    syncBaselineCatalogToServer,
     upsertProduct,
     deleteProduct,
     upsertBrand,
